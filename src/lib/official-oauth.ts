@@ -144,3 +144,29 @@ export async function startOfficialOAuth(targetPath?: string): Promise<boolean> 
 
 /** 已登录则无需再走授权（返回用户 id 供调用方判断）。 */
 export const officialOAuthLoggedIn = () => !!getAuthUser()?.userId;
+
+/** 自动登录防循环：10 分钟内只自动发起一次（含兑换失败回来的那次），之后只能用户手动触发。 */
+const AUTO_KEY = "dm_oauth_auto_at";
+
+/**
+ * 打开即登录：微信内整页打开且未登录时，自动发起一次 snsapi_base 静默授权（无用户点击，
+ * 一次跳转换登录态）。刚带 code 回来的页面交给 redeemOfficialOAuthLogin 兑换；兑换失败
+ * （code 过期/后端故障）不循环跳转，页面保持匿名照常可用。由 __root 挂载时调用。
+ */
+export async function autoOfficialOAuthLogin(): Promise<void> {
+  if (!isWeChatBrowser()) return;
+  if (pending.code) return; // 本次加载是授权回来的，兑换 effect 负责登录
+  if (officialOAuthLoggedIn()) return;
+  try {
+    const last = Number(sessionStorage.getItem(AUTO_KEY) || "0");
+    if (last && Date.now() - last < 10 * 60 * 1000) return;
+  } catch {
+    /* sessionStorage 不可用时照常尝试 */
+  }
+  try {
+    sessionStorage.setItem(AUTO_KEY, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+  await startOfficialOAuth();
+}

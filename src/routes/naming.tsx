@@ -1413,9 +1413,9 @@ function Naming() {
   });
 
   /** 登录墙 CTA：带上当前地址（含偏好信号）回跳，登录后不用重填表单。 */
-  const goLogin = () => {
+  const goLogin = (surface = "naming_preview") => {
     saveFormDraft();
-    track("login_cta_click", { surface: "naming_preview" });
+    track("login_cta_click", { surface });
     const back = location.pathname + location.search;
     location.href = "/login?redirect=" + encodeURIComponent(back);
   };
@@ -1821,7 +1821,8 @@ function Naming() {
   }, [twin, sortedCards]);
   const chips = "rounded-full px-3 py-1.5 text-xs font-medium transition-colors";
 
-  /** 名字卡渲染（单胎网格 / 双胞胎对内共用）。 */
+  /** 名字卡渲染（单胎网格 / 双胞胎对内共用）。预览态的「收藏」也走登录墙：
+   *  匿名收藏只落 localStorage，用户会误以为结果已保存到账号。 */
   const renderCard = (c: NameCardData, i: number) => (
     <NameCardView
       key={c.name + i}
@@ -1842,7 +1843,7 @@ function Naming() {
         track("name_listen", { name: c.name });
         speakName(c.name);
       }}
-      onShortlist={() => toggleShortlist(c.name)}
+      onShortlist={preview ? () => goLogin("naming_preview_shortlist") : () => toggleShortlist(c.name)}
       shortlisted={shortlist.includes(c.name)}
       onDislike={() => dislikeName(c.name)}
       onPoster={async () => {
@@ -3020,7 +3021,7 @@ function Naming() {
                     <span className="text-ink-faint">{cards.length} 个</span>
                   )}
                   {preview ? (
-                    <span className="text-ink-faint">登录后可筛选、对比、看逐字解读</span>
+                    <span className="text-ink-faint">登录后可收藏保存、筛选、对比、看逐字解读</span>
                   ) : (
                     <>
                       <select
@@ -3218,7 +3219,7 @@ function Naming() {
                               免登录仅展示 3 个方向预览；登录后逐字解读、五格音律、生肖契合与亲友投票全部解锁
                             </p>
                             <button
-                              onClick={goLogin}
+                              onClick={() => goLogin()}
                               className="mt-1 rounded-xl bg-vermilion px-5 py-2.5 text-xs font-semibold text-paper"
                             >
                               登录看完整方案
@@ -3335,10 +3336,10 @@ function Naming() {
                   </p>
                   <p className="text-sm leading-relaxed text-ink-soft">
                     免登录预览只有 3 个方向、且不含逐字解读与五格音律；
-                    登录后完整生成，新用户首次体验仍免费展示 3 张、充值解锁全部。
+                    登录后可收藏保存、对比筛选，新用户首次体验仍免费展示 3 张、充值解锁全部。
                   </p>
                   <button
-                    onClick={goLogin}
+                    onClick={() => goLogin()}
                     className="mt-1 rounded-xl bg-vermilion px-6 py-2.5 text-sm font-semibold text-paper"
                   >
                     登录看完整方案

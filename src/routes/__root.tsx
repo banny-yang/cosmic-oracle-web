@@ -12,7 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { redeemMpHandoffTicket } from "../lib/mp-handoff";
-import { redeemOfficialOAuthLogin } from "../lib/official-oauth";
+import { autoOfficialOAuthLogin, redeemOfficialOAuthLogin } from "../lib/official-oauth";
 import { runtimeApiBaseUrl } from "../lib/runtime-env";
 import { syncToutiaoPush } from "../lib/toutiao-push";
 
@@ -202,6 +202,11 @@ function RootComponent() {
   /* 微信内网页授权的 code（若有）：静默换本站登录态（见 lib/official-oauth） */
   useEffect(() => {
     void redeemOfficialOAuthLogin();
+  }, []);
+
+  /* 微信内打开未登录：自动发起一次静默授权，回本页由上面的兑换 effect 登录（打开即当前微信身份） */
+  useEffect(() => {
+    void autoOfficialOAuthLogin();
   }, []);
 
   return (

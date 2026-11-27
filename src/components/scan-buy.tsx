@@ -167,7 +167,9 @@ export function ScanBuyPanel({
       if (!res?.payParams) throw new Error("下单失败，请稍后重试");
       const result = await invokeWxJsapiPay(res.payParams as never);
       if (result === "ok") {
-        setPayHint("支付成功，点数到账确认中…");
+        setPayHint(
+          selectedIsPass ? "支付成功，畅享开通确认中…" : "支付成功，点数到账确认中…",
+        );
         track("h5_pay_success", { productId: selected, orderId: res.orderId });
         const b = await refreshBalance();
         if (b != null && baseBalanceRef.current != null && b > baseBalanceRef.current) {
@@ -334,7 +336,9 @@ export function ScanBuyPanel({
       {passTiers.length ? (
         <div>
           <p className="text-[11px] font-medium text-ink-faint">
-            畅享档位（微信扫码支付 · 或用点数开通）
+            {qrEnv === "wechat-h5" && h5Pay
+              ? "畅享档位（微信内可直付 · 或用点数开通）"
+              : "畅享档位（微信扫码支付 · 或用点数开通）"}
           </p>
           <div className="mt-1.5 grid grid-cols-2 gap-2">
             {passTiers.map((s) => (
@@ -359,8 +363,10 @@ export function ScanBuyPanel({
           {selectedSku && selectedIsPass ? (
             <div className="mt-2 rounded-xl bg-amber-50 p-3">
               <p className="text-xs leading-relaxed text-amber-900">
-                {passDesc(selectedSku)}，开通后立即生效，不再按次扣点。微信扫下方二维码可 ¥
-                {yuan(selectedSku.priceFen)} 支付；也可用点数直接开通：
+                {passDesc(selectedSku)}，开通后立即生效，不再按次扣点。
+                {qrEnv === "wechat-h5" && h5Pay
+                  ? "微信内可点下方按钮直接支付；也可扫下方二维码或用点数开通："
+                  : `微信扫下方二维码可 ¥${yuan(selectedSku.priceFen)} 支付；也可用点数直接开通：`}
               </p>
               <button
                 type="button"
@@ -378,7 +384,7 @@ export function ScanBuyPanel({
         </div>
       ) : null}
 
-      {qrEnv === "wechat-h5" && h5Pay && !selectedIsPass ? (
+      {qrEnv === "wechat-h5" && h5Pay ? (
         <div className="rounded-xl bg-paper-3 p-3">
           <button
             type="button"
@@ -393,7 +399,10 @@ export function ScanBuyPanel({
                 : "微信内直接支付"}
           </button>
           <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            {payHint || "无需跳转小程序：一路微信支付，点数直接充入当前账号。"}
+            {payHint ||
+              (selectedIsPass
+                ? "无需跳转小程序：一路微信支付，畅享开通后立即生效。"
+                : "无需跳转小程序：一路微信支付，点数直接充入当前账号。")}
           </p>
         </div>
       ) : null}

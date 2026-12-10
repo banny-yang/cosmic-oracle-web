@@ -218,7 +218,7 @@ function buildReportText(opts: {
       );
     }
     if (c.surnameSameSource && c.surnameCitation) {
-      lines.push("   姓+名同出一句：「" + c.surnameCitation + "」");
+      lines.push("   姓+名同出典籍：「" + c.surnameCitation + "」");
     }
     if (c.surnameNote) lines.push("   姓+名：" + c.surnameNote);
     if (c.fusionNote) lines.push("   融通：" + c.fusionNote);
@@ -691,7 +691,7 @@ function CardBlock({ c }: { c: CardData }) {
 
       {c.surnameSameSource && c.surnameCitation ? (
         <p className="mt-2 rounded-xl bg-vermilion-wash px-3 py-2 text-sm leading-relaxed text-ink-soft">
-          <span className="text-vermilion-deep">姓与名同出一句</span>「{c.surnameCitation}」
+          <span className="text-vermilion-deep">姓与名同出典籍</span>「{c.surnameCitation}」
         </p>
       ) : null}
 

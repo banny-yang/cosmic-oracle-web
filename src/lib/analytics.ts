@@ -7,6 +7,8 @@
 import { pageLoadSrcTag } from "./src-tag";
 
 const ENDPOINT = "/api/v1/analytics/collect";
+const TOKEN_ENDPOINT = "/api/v1/analytics/token";
+const TOKEN_REFRESH_MARGIN_MS = 60_000;
 const VID_KEY = "co_vid";
 const REF_KEY = "co_ref";
 
@@ -15,6 +17,49 @@ type Payload = {
   event?: string | undefined;
   props?: string | undefined;
 };
+
+type TokenResponse = {
+  token?: string;
+  expiresIn?: number;
+};
+
+let pageToken: string | null = null;
+let tokenExpiresAt = 0;
+let tokenPromise: Promise<string | null> | null = null;
+
+/** 页面 JS 启动后换短时 token；没有 token 的 collect 后端直接丢弃（V213）。 */
+function ensureToken(): Promise<string | null> {
+  if (pageToken && Date.now() < tokenExpiresAt - TOKEN_REFRESH_MARGIN_MS) {
+    return Promise.resolve(pageToken);
+  }
+  if (tokenPromise) return tokenPromise;
+  tokenPromise = fetch(TOKEN_ENDPOINT, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = (await res.json()) as TokenResponse;
+      if (!data.token) return null;
+      pageToken = data.token;
+      tokenExpiresAt = Date.now() + (data.expiresIn ?? 600) * 1000;
+      return data.token;
+    })
+    .catch(() => null)
+    .finally(() => {
+      tokenPromise = null;
+    });
+  return tokenPromise;
+}
+
+function send(body: Record<string, unknown>, token: string) {
+  navigator.sendBeacon?.(
+    ENDPOINT,
+    new Blob([JSON.stringify({ ...body, token })], { type: "application/json" }),
+  );
+}
 
 export function beacon(payload: Payload) {
   try {
@@ -31,10 +76,13 @@ export function beacon(payload: Payload) {
       vid: vid(),
       device: /Mobi|Android|iPhone/i.test(navigator.userAgent) ? "mobile" : "desktop",
     };
-    navigator.sendBeacon?.(
-      ENDPOINT,
-      new Blob([JSON.stringify(body)], { type: "application/json" }),
-    );
+    if (pageToken && Date.now() < tokenExpiresAt - TOKEN_REFRESH_MARGIN_MS) {
+      send(body, pageToken);
+      return;
+    }
+    void ensureToken().then((token) => {
+      if (token) send(body, token);
+    });
   } catch {
     /* 统计失败不影响业务 */
   }
@@ -87,4 +135,9 @@ function refHost(): string | null {
   } catch {
     return null;
   }
+}
+
+/* 模块加载即换 token，避免首条 pageView 多等一次网络往返；SSR 下不执行。 */
+if (typeof window !== "undefined" && import.meta.env["VITE_TRACKING"] === "1") {
+  void ensureToken();
 }

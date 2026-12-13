@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell, BreadcrumbJsonLd, Field, PageHeader, inputCls } from "@/components/app-shell";
+import { BirthplaceInput } from "@/components/birthplace-input";
 import { DimRadar } from "@/components/dim-radar";
 import { buildNameEvalPoster } from "@/components/name-eval-poster";
 import { ReportPosterButtons } from "@/components/report-poster";
@@ -213,6 +214,37 @@ function ScoreRing({ score, size = 116 }: { score: number; size?: number }) {
   );
 }
 
+/** 用字五行与生辰喜用对照（POST /api/v1/naming/wuxing-fit）。 */
+type WuxingFit = {
+  pillars: string[];
+  dayMaster: string;
+  strength: string;
+  primaryElement: string;
+  secondaryElement: string;
+  reason: string;
+  conflict: boolean;
+  summary: string;
+  chars: { ch: string; role: string; element: string; relation: string; note: string }[];
+};
+
+/** 未登录搜不了地点（places 要登录）。常用城市坐标足够做真太阳时校正。 */
+const BIRTH_CITIES: { place: string; lat: number; lng: number }[] = [
+  { place: "北京", lat: 39.9042, lng: 116.4074 },
+  { place: "上海", lat: 31.2304, lng: 121.4737 },
+  { place: "杭州", lat: 30.2741, lng: 120.1551 },
+  { place: "成都", lat: 30.5728, lng: 104.0668 },
+  { place: "广州", lat: 23.1291, lng: 113.2644 },
+  { place: "西安", lat: 34.3416, lng: 108.9398 },
+];
+
+const FIT_RELATION: Record<string, { label: string; cls: string }> = {
+  FIT: { label: "契合喜用", cls: "text-emerald-800" },
+  SUPPORT: { label: "可作辅神", cls: "text-emerald-800" },
+  CONFLICT: { label: "与喜用冲突", cls: "text-vermilion-deep" },
+  NEUTRAL: { label: "无明显冲突", cls: "text-ink-soft" },
+  UNKNOWN: { label: "未收录五行", cls: "text-ink-soft" },
+};
+
 const DIALECT_STATUS: Record<string, { label: string; cls: string }> = {
   passed: { label: "通过", cls: "text-emerald-800" },
   blocked: { label: "建议规避", cls: "text-vermilion-deep" },
@@ -232,6 +264,18 @@ function NameEval() {
   // 五行/三才两个分析开关：默认开（与后端缺省一致），随请求发送；关闭时后端不算不返回
   const [wuxingOn, setWuxingOn] = useState(true);
   const [sanCaiOn, setSanCaiOn] = useState(true);
+  // 生辰对照可选：不填则只评名字。填了才请求喜用冲突，结果不写入分享链接。
+  const [birthOn, setBirthOn] = useState(false);
+  const [birthDate, setBirthDate] = useState("");
+  const [birthClock, setBirthClock] = useState("");
+  const [birthLat, setBirthLat] = useState(0);
+  const [birthLng, setBirthLng] = useState(0);
+  const [birthPlace, setBirthPlace] = useState("");
+  const [fit, setFit] = useState<WuxingFit | null>(null);
+  const [fitKey, setFitKey] = useState("");
+  const [fitLoading, setFitLoading] = useState(false);
+  const [fitError, setFitError] = useState("");
+  const [fitNoon, setFitNoon] = useState(false);
   // 「姓|名|开关位」最近一次已发起的评测：既防 URL 回填的重复请求，也让主动重测可以重算
   const askedRef = useRef("");
   // 开关当前值（请求与 URL 复算读取；改开关本身不重排结果，只有缺块才补算）
@@ -266,6 +310,35 @@ function NameEval() {
     }
   }, []);
 
+  const loadFit = useCallback(async (x: string, m: string, date: string, clock: string, lat: number, lng: number) => {
+    setFitLoading(true);
+    setFitError("");
+    setFit(null);
+    const timePart = clock.length >= 5 ? clock.slice(0, 5) : "12:00";
+    try {
+      const r = await post<WuxingFit>(
+        "/api/v1/naming/wuxing-fit",
+        {
+          surname: x,
+          givenName: m,
+          birthTime: `${date}T${timePart}:00`,
+          latitude: lat,
+          longitude: lng,
+        },
+        { auth: false, timeoutMs: 15000 },
+      );
+      setFit(r);
+      setFitKey(`${x}|${m}`);
+      track("name_eval_wuxing_fit", { conflict: r.conflict ? 1 : 0 });
+    } catch (e) {
+      setFit(null);
+      setFitKey("");
+      setFitError((e as Error).message || "生辰对照失败，名字评测本身不受影响");
+    } finally {
+      setFitLoading(false);
+    }
+  }, []);
+
   /** 切分析开关：五行/三才计分随开关并入总分，所以已出结果时任何开关变化都重新评测
       （askedRef 的 key 含开关位，回切同组合不会重复请求）。 */
   const toggleBlock = (which: "w" | "s") => {
@@ -294,12 +367,31 @@ function NameEval() {
       setError("请输入姓氏与名字（请使用汉字）");
       return;
     }
+    if (birthOn) {
+      if (!birthDate) {
+        setError("对照生辰需要公历出生日期；不需要对照时关掉「生辰对照」即可");
+        return;
+      }
+      if (!birthPlace) {
+        setError("对照生辰需要出生地，用来校正真太阳时");
+        return;
+      }
+    }
     // 校验通过后再把清洗后的值回写输入框（校验失败时保留用户原输入，便于对照修改）
     setSurname(x);
     setGivenName(m);
-    track("name_eval_submit", { len: x.length + m.length });
+    track("name_eval_submit", { len: x.length + m.length, birth: birthOn ? 1 : 0 });
     askedRef.current = "";
     void evaluate(x, m);
+    if (birthOn) {
+      setFitNoon(!birthClock);
+      void loadFit(x, m, birthDate, birthClock, birthLat, birthLng);
+    } else {
+      setFit(null);
+      setFitKey("");
+      setFitError("");
+      setFitNoon(false);
+    }
     // 写入 URL：结果页可复制给他人、刷新一致（src 不在结果页参数里，清掉免得残留）
     void navigate({ to: "/name-eval", search: { x, m, src: undefined }, replace: true });
   };
@@ -314,7 +406,7 @@ function NameEval() {
           <PageHeader
             eyebrow="免费 · 免登录可试评，登录看完整报告"
             title="名字评测"
-            desc="基于语言学、声律学与典籍文本的汉字美学评测：五维评分、判词、出处原句与声调方言结论。不测吉凶、不算八字；五行与三才为可选的传统构成说明。未登录可先看总分与亮点，登录后免费查看完整五维报告。"
+            desc="基于语言学、声律学与典籍文本的汉字美学评测：五维评分、判词、出处原句与声调方言结论。不测吉凶。五行与三才为可选的传统构成说明；生辰也是可选项，填写后只对照用字五行与八字喜用是否冲突。未登录可先看总分与亮点，登录后免费查看完整五维报告。"
           />
 
           <section className="ink-in d1 mt-7 rounded-2xl bg-white p-5 transition-colors hover:bg-vermilion-wash">
@@ -356,10 +448,71 @@ function NameEval() {
               >
                 三才分析
               </button>
+              <button
+                type="button"
+                onClick={() => setBirthOn((v) => !v)}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${birthOn ? "bg-ink text-paper" : "bg-paper-3 text-ink hover:bg-vermilion-wash"}`}
+              >
+                生辰对照
+              </button>
             </div>
             <p className="mt-1.5 text-xs text-ink-soft">
-              五行与三才为传统姓名文化的构成说明，不含吉凶测算与命理推断
+              五行与三才说明字与字的构成。生辰对照为可选项：填写后看用字五行是否落在八字忌神上，只判断冲突与否。
             </p>
+            {birthOn ? (
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <Field label="公历出生日期" required>
+                  <input
+                    className={inputCls}
+                    type="date"
+                    value={birthDate}
+                    onChange={(e) => setBirthDate(e.target.value)}
+                  />
+                </Field>
+                <Field label="出生时刻">
+                  <input
+                    className={inputCls}
+                    type="time"
+                    value={birthClock}
+                    onChange={(e) => setBirthClock(e.target.value)}
+                  />
+                </Field>
+                <div className="col-span-2">
+                  <Field label="出生地（用于真太阳时校正）" required>
+                    <BirthplaceInput
+                      lat={birthLat}
+                      lng={birthLng}
+                      place={birthPlace}
+                      placeholder="输入城市或地区名，如：杭州"
+                      onPick={(v) => {
+                        setBirthLat(v.lat);
+                        setBirthLng(v.lng);
+                        setBirthPlace(v.place || "");
+                      }}
+                    />
+                  </Field>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {BIRTH_CITIES.map((c) => (
+                      <button
+                        key={c.place}
+                        type="button"
+                        onClick={() => {
+                          setBirthLat(c.lat);
+                          setBirthLng(c.lng);
+                          setBirthPlace(c.place);
+                        }}
+                        className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${birthPlace === c.place ? "bg-ink text-paper" : "bg-paper-3 text-ink hover:bg-vermilion-wash"}`}
+                      >
+                        {c.place}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="col-span-2 text-xs leading-relaxed text-ink-faint">
+                  不填时刻按午时（12:00）推算。可点常用城市，登录后也能搜索具体地点。生辰不会写入分享链接。
+                </p>
+              </div>
+            ) : null}
             <button
               onClick={submit}
               disabled={loading}
@@ -374,7 +527,15 @@ function NameEval() {
           </section>
 
           {result && !loading ? (
-            <ResultBlocks r={result} showWuxing={wuxingOn} showSanCai={sanCaiOn} />
+            <ResultBlocks
+              r={result}
+              showWuxing={wuxingOn}
+              showSanCai={sanCaiOn}
+              fit={birthOn && fit && fitKey === `${result.surname}|${result.givenName}` ? fit : null}
+              fitLoading={birthOn && fitLoading}
+              fitError={birthOn ? fitError : ""}
+              fitNoon={birthOn && fitNoon}
+            />
           ) : null}
         </>
       )}
@@ -401,10 +562,18 @@ function ResultBlocks({
   r,
   showWuxing,
   showSanCai,
+  fit,
+  fitLoading,
+  fitError,
+  fitNoon,
 }: {
   r: NameEvalResult;
   showWuxing: boolean;
   showSanCai: boolean;
+  fit: WuxingFit | null;
+  fitLoading: boolean;
+  fitError: string;
+  fitNoon: boolean;
 }) {
   // 匿名试评的精简卡：总分/等级/一句亮点/重名估算可见，五维与全部明细登录后解锁
   // （明细在后端已裁掉，这里没有任何可解锁渲染的数据）
@@ -735,6 +904,61 @@ function ResultBlocks({
                 </li>
               ))}
             </ul>
+          ) : null}
+        </section>
+      ) : null}
+
+      {fitLoading || fit || fitError ? (
+        <section className="ink-in d2 mt-5 rounded-2xl bg-white p-5 transition-colors hover:bg-vermilion-wash">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-ink">
+            生辰五行对照
+            {fit ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${fit.conflict ? "bg-vermilion-wash text-vermilion-deep" : "text-emerald-800"}`}
+              >
+                {fit.conflict ? "用字有冲突" : "用字无冲突"}
+              </span>
+            ) : null}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            按取名同一套喜用：身强忌生扶，身弱忌克泄。名字用字落在忌神上记为冲突。姓氏只展示，不计入冲突。
+          </p>
+          {fitLoading ? <p className="mt-3 text-sm text-ink-soft">正在对照生辰…</p> : null}
+          {fitError ? <p className="mt-3 text-sm text-vermilion-deep">{fitError}</p> : null}
+          {fit ? (
+            <>
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {fit.pillars.map((pillar, i) => (
+                  <li key={`${pillar}-${i}`} className="rounded-xl bg-paper-3 px-3 py-2 text-sm text-ink">
+                    {["年柱", "月柱", "日柱", "时柱"][i] ?? "柱"} {pillar}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-sm text-ink">
+                日元 {fit.dayMaster} · {fit.strength} · 喜用 {fit.primaryElement} 为主、{fit.secondaryElement} 为辅
+              </p>
+              <p className="mt-1 text-sm leading-relaxed text-ink-soft">{fit.reason}</p>
+              {fitNoon ? (
+                <p className="mt-1 text-xs text-ink-faint">未填出生时刻，按午时（12:00）推算。</p>
+              ) : null}
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {fit.chars.map((row, i) => {
+                  const rel = FIT_RELATION[row.relation] ?? {
+                    label: "未收录五行",
+                    cls: "text-ink-soft",
+                  };
+                  return (
+                    <li key={`${row.role}-${row.ch}-${i}`} className="rounded-xl bg-paper-3 px-3 py-2">
+                      <span className="font-seal text-xl leading-none text-ink">{row.ch}</span>
+                      <span className="ml-2 text-xs font-semibold text-ink">{row.element || "—"}</span>
+                      <span className={`ml-2 text-xs font-semibold ${rel.cls}`}>{rel.label}</span>
+                      <span className="ml-1 text-xs text-ink-soft">{row.role === "surname" ? "姓" : "名"}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-3 text-sm leading-relaxed text-ink">{fit.summary}</p>
+            </>
           ) : null}
         </section>
       ) : null}

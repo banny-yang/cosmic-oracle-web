@@ -68,8 +68,9 @@ const STATIC_MENU = [
   title: string;
 }>;
 
-/** 顶栏功能菜单（横排桌面 / 纵排汉堡浮层），受管理端功能开关控制 */
+/** 顶栏功能菜单：姓名文化平铺；缘分 / 合婚 / 六爻 / 奇门收进「更多工具」。 */
 function FeatureNav({ vertical = false }: { vertical?: boolean }) {
+  const path = useLocation().pathname;
   const enabled = {
     BABY_NAMING: useFeatureEnabled("BABY_NAMING"),
     NAME_EVAL: useFeatureEnabled("NAME_EVAL"),
@@ -80,11 +81,41 @@ function FeatureNav({ vertical = false }: { vertical?: boolean }) {
     QIMEN_JUDGE: useFeatureEnabled("QIMEN_JUDGE"),
     NAME_GALLERY: useFeatureEnabled("NAME_GALLERY"),
   };
-  const items: ReadonlyArray<{ to: string; icon: LucideIcon; title: string }> = [
+  const head: ReadonlyArray<{ to: string; icon: LucideIcon; title: string }> = [
     ...FEATURE_MENU.filter((f) => enabled[f.code] !== false),
     ...STATIC_MENU,
-    ...FEATURE_MENU_TAIL.filter((f) => enabled[f.code] !== false),
   ];
+  const tail = FEATURE_MENU_TAIL.filter((f) => enabled[f.code] !== false);
+  const moreActive = tail.some((f) => path === f.to || path.startsWith(f.to + "/"));
+  const linkCls = (itemVertical: boolean) =>
+    [
+      "group relative flex items-center text-sm whitespace-nowrap text-ink-soft transition-colors hover:text-ink",
+      itemVertical ? "gap-3 rounded-xl px-3.5 py-2.5 text-[15px] hover:bg-paper-3" : "gap-1 px-2 py-2",
+    ].join(" ");
+  const activeCls = (itemVertical: boolean) =>
+    [
+      "relative flex items-center font-medium whitespace-nowrap text-vermilion-deep transition-colors",
+      itemVertical
+        ? "gap-3 rounded-xl bg-vermilion-wash px-3.5 py-2.5 text-[15px]"
+        : "gap-1 px-2 py-2 text-sm after:absolute after:-bottom-px after:left-1/2 after:h-[2px] after:w-4 after:-translate-x-1/2 after:rounded-full after:bg-vermilion",
+    ].join(" ");
+  const renderLink = (
+    f: { to: string; icon: LucideIcon; title: string },
+    itemVertical: boolean,
+  ) => {
+    const Icon = f.icon;
+    return (
+      <Link
+        key={f.to}
+        to={f.to}
+        className={linkCls(itemVertical)}
+        activeProps={{ className: activeCls(itemVertical) }}
+      >
+        {itemVertical ? <Icon aria-hidden className="size-[18px]" strokeWidth={1.75} /> : null}
+        {f.title}
+      </Link>
+    );
+  };
   return (
     <nav
       className={
@@ -92,37 +123,29 @@ function FeatureNav({ vertical = false }: { vertical?: boolean }) {
       }
       aria-label="功能菜单"
     >
-      {items.map((f) => {
-        const Icon = f.icon;
-        return (
-          <Link
-            key={f.to}
-            to={f.to}
-            className={[
-              "group relative flex items-center text-sm whitespace-nowrap text-ink-soft transition-colors hover:text-ink",
-              vertical
-                ? "gap-3 rounded-xl px-3.5 py-2.5 text-[15px] hover:bg-paper-3"
-                : "gap-1 px-2 py-2",
-            ].join(" ")}
-            activeProps={{
-              className: [
-                "relative flex items-center font-medium whitespace-nowrap text-vermilion-deep transition-colors",
-                vertical
-                  ? "gap-3 rounded-xl bg-vermilion-wash px-3.5 py-2.5 text-[15px]"
-                  : "gap-1 px-2 py-2 text-sm",
-                // 横排选中态：底部朱笔短线（朱批），与右侧胶囊拉开层级
-                vertical
-                  ? ""
-                  : "after:absolute after:-bottom-px after:left-1/2 after:h-[2px] after:w-4 after:-translate-x-1/2 after:rounded-full after:bg-vermilion",
-              ].join(" "),
-            }}
-          >
-            {/* 横排不排图标：顶栏容器在 xl+ 恒为 max-w-7xl，条目带图标必挤出 logo；图标留给汉堡纵排 */}
-            {vertical ? <Icon aria-hidden className="size-[18px]" strokeWidth={1.75} /> : null}
-            {f.title}
-          </Link>
-        );
-      })}
+      {head.map((f) => renderLink(f, vertical))}
+      {tail.length ? (
+        vertical ? (
+          <>
+            <p className="px-3.5 pt-3 pb-1 text-xs tracking-wide text-ink-faint">更多工具</p>
+            {tail.map((f) => renderLink(f, true))}
+          </>
+        ) : (
+          <details className="group relative">
+            <summary
+              className={[
+                "flex cursor-pointer list-none items-center gap-1 px-2 py-2 text-sm whitespace-nowrap [&::-webkit-details-marker]:hidden",
+                moreActive ? "font-medium text-vermilion-deep" : "text-ink-soft hover:text-ink",
+              ].join(" ")}
+            >
+              更多
+            </summary>
+            <div className="absolute top-full right-0 z-50 mt-1 min-w-40 rounded-xl bg-white p-1.5 shadow-lg">
+              {tail.map((f) => renderLink(f, true))}
+            </div>
+          </details>
+        )
+      ) : null}
     </nav>
   );
 }
@@ -320,7 +343,7 @@ export function AppShell({ banner, children }: { banner?: ReactNode; children: R
             </Link>
             {/* 桌面端功能菜单（xl+ 一排铺开居中）；管理端关闭的项自动隐藏。
                 可横向滑动且不显滚动条：极端宽度下兜底，绝不允许压住 logo */}
-            <div className="mx-auto hidden min-w-0 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:block">
+            <div className="mx-auto hidden min-w-0 overflow-visible pb-0.5 xl:block">
               <FeatureNav />
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">

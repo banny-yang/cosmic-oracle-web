@@ -14,6 +14,7 @@ import {
   animalPath,
   animalYearPath,
   fetchZodiacOverview,
+  namingCtaSearch,
   type ZodiacGuideView,
   type ZodiacOverview,
 } from "@/lib/zodiac-guide";
@@ -98,14 +99,7 @@ function ZodiacHub() {
             </Link>
             <Link
               to="/naming"
-              search={{
-                prefer: undefined,
-                x: undefined,
-                src: undefined,
-                g: undefined,
-                cat: undefined,
-                book: undefined,
-              }}
+              search={namingCtaSearch("zodiac")}
               className={ghostCls}
             >
               去宝宝起名 →

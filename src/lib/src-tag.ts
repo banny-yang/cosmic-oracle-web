@@ -30,6 +30,17 @@ export const SRC_VALUES = [
   "article",
   /* 地区取名页 → 起名/评测的深链（/qiming/* 页 CTA 自动带） */
   "qiming",
+  /* 站内获客页 → 起名的深链。/naming 的 src 同时承担典籍类目码，这里只收渠道码，
+     类目码（shijing 等）不进白名单，避免被当成渠道摘掉。 */
+  "wuxing_hub",
+  "wuxing_page",
+  "surname_page",
+  "classic_hub",
+  "classic_page",
+  "zodiac_gender",
+  "zodiac",
+  "dianji",
+  "names",
 ] as const;
 export type SrcTag = (typeof SRC_VALUES)[number];
 

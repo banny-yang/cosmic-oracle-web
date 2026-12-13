@@ -7,6 +7,7 @@ import { TOP_SURNAMES, ZODIAC_SLUGS, currentZodiacSlug as currentZodiacByYear } 
 import { SEAL_FONT_PRELOAD } from "@/lib/head-links";
 import { hasDetailPage } from "@/lib/name-detail";
 import { isSrcTag } from "@/lib/src-tag";
+import { track } from "@/lib/track";
 
 export const Route = createFileRoute("/names/")({
   component: NameGallery,
@@ -466,6 +467,7 @@ function NameGallery() {
                       cat: categoryToExpectation(n.category) ? n.category : undefined,
                       book: undefined,
                     }}
+                    onClick={() => track("naming_entry", { from: "names", word: n.word })}
                     className="mt-4 block w-full rounded-xl bg-ink py-2.5 text-center text-sm font-medium text-paper transition-colors hover:bg-ink-soft"
                   >
                     按「{n.word}」的风格起名 →

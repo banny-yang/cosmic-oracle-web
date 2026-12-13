@@ -42,7 +42,7 @@ const cardCls = "rounded-2xl bg-white p-5 transition-colors hover:bg-vermilion-w
 const namingSearchFor = (book?: string) => ({
   prefer: undefined,
   x: undefined,
-  src: undefined,
+  src: "dianji" as const,
   g: undefined,
   cat: undefined,
   book,

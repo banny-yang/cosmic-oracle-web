@@ -21,8 +21,7 @@ import { openMpRechargePage } from "@/lib/mp-bridge";
 const QR_HINT: Record<QrEnv, string> = {
   mp: "点击下方按钮 → 在小程序内完成支付（也可长按左侧二维码），点数/畅享直接充入当前账号，到账后这里会自动提示。",
   "wechat-h5": "长按左侧二维码前往小程序支付，点数/畅享直接充入当前账号，到账后这里会自动提示。",
-  mobile:
-    "微信扫一扫左侧二维码支付所选档位（也可在微信里点下方链接），点数/畅享直接充入当前账号，到账后这里会自动提示。",
+  mobile: "点「打开微信继续」完成支付。付完回到此页，点数会自动到账。",
   desktop:
     "请用手机微信扫一扫左侧二维码支付所选档位，点数/畅享直接充入当前账号，到账后这里会自动提示。",
 };
@@ -59,11 +58,16 @@ export function ScanBuyPanel({
   trackWhere = "scan_buy",
   includePasses = false,
   onArrived,
+  onContinue,
+  continueLabel = "我已完成，继续看报告",
 }: {
   trackWhere?: string;
   includePasses?: boolean;
   /** 本次会话确认到账时回调（点数差额）；父级据此自动解锁，免去「关弹窗再点一次」 */
   onArrived?: (delta: number) => void;
+  /** 用户从微信回来后手动继续（轮询未赶上时） */
+  onContinue?: () => void;
+  continueLabel?: string;
 }) {
   const qrEnv = useQrEnv();
   const { loggedIn } = useAuth();
@@ -407,35 +411,76 @@ export function ScanBuyPanel({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-3 rounded-xl bg-paper-3 p-3">
-        <img
-          src={qr || "/mp-qrcode.jpg"}
-          alt="对脉名鉴小程序支付码"
-          className="size-24 shrink-0 rounded-lg bg-paper-3"
-          onClick={() => track("mp_qr_click", { where: trackWhere })}
-        />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm leading-relaxed text-ink-soft">{mpHint || QR_HINT[qrEnv]}</p>
-          {qrEnv === "mp" ? (
+      {qrEnv === "mobile" ? (
+        <div className="rounded-xl bg-paper-3 p-3">
+          <a
+            href={link || "weixin://"}
+            className="block w-full rounded-lg bg-vermilion py-2.5 text-center text-sm font-semibold text-paper"
+          >
+            打开微信继续
+          </a>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">{mpHint || QR_HINT.mobile}</p>
+          {onContinue ? (
             <button
               type="button"
-              className={PAY_BTN_CLS}
-              onClick={async () => {
-                // 站内直接用桥接跳到原生充值页：web-view 里打不开 URL Link，点链接只会卡加载
-                if (!(await openMpRechargePage(ticket))) {
-                  setMpHint("当前小程序版本较旧：请长按左侧二维码完成支付");
-                }
-              }}
+              onClick={onContinue}
+              className="mt-2 w-full rounded-lg bg-ink py-2.5 text-sm font-semibold text-paper"
             >
-              去小程序支付
+              {continueLabel}
             </button>
-          ) : (
-            <a href={link || "weixin://"} className={PAY_BTN_CLS}>
-              去小程序支付
-            </a>
-          )}
+          ) : null}
+          {!link ? (
+            <div className="mt-3 flex items-center gap-3">
+              <img
+                src={qr || "/mp-qrcode.jpg"}
+                alt="对脉名鉴小程序支付码"
+                className="size-20 shrink-0 rounded-lg bg-paper"
+              />
+              <p className="text-xs leading-relaxed text-ink-faint">
+                打开微信的链接还在生成。若一直没有，请用另一台手机扫描这张码。
+              </p>
+            </div>
+          ) : null}
         </div>
-      </div>
+      ) : (
+        <div className="flex items-center gap-3 rounded-xl bg-paper-3 p-3">
+          <img
+            src={qr || "/mp-qrcode.jpg"}
+            alt="对脉名鉴小程序支付码"
+            className="size-24 shrink-0 rounded-lg bg-paper-3"
+            onClick={() => track("mp_qr_click", { where: trackWhere })}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm leading-relaxed text-ink-soft">{mpHint || QR_HINT[qrEnv]}</p>
+            {qrEnv === "mp" ? (
+              <button
+                type="button"
+                className={PAY_BTN_CLS}
+                onClick={async () => {
+                  if (!(await openMpRechargePage(ticket))) {
+                    setMpHint("当前小程序版本较旧：请长按左侧二维码完成支付");
+                  }
+                }}
+              >
+                去小程序支付
+              </button>
+            ) : (
+              <a href={link || "weixin://"} className={PAY_BTN_CLS}>
+                去小程序支付
+              </a>
+            )}
+            {onContinue ? (
+              <button
+                type="button"
+                onClick={onContinue}
+                className="mt-2 block text-xs font-medium text-vermilion-deep underline underline-offset-2"
+              >
+                {continueLabel}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      )}
       {skus === null ? <p className="text-xs text-ink-faint">档位加载中…</p> : null}
       {skus !== null && !list.length ? (
         <p className="text-xs text-ink-faint">档位暂不可用，可稍后重试或在小程序内购买</p>

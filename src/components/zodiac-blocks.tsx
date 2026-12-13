@@ -307,7 +307,7 @@ export function ZodiacNamingCta({ label, from }: { label: string; from: string }
     <div className="mt-4 flex flex-wrap gap-3">
       <Link
         to="/naming"
-        search={namingCtaSearch()}
+        search={namingCtaSearch("zodiac")}
         onClick={() => track("zodiac_cta_click", { from })}
         className="rounded-xl bg-ink px-5 py-2.5 text-sm font-medium text-paper transition-colors hover:bg-ink-soft"
       >

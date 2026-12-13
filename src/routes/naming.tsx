@@ -122,7 +122,7 @@ const QR_HINT_LOCK: Record<QrEnv, string> = {
 const QR_HINT_BUY: Record<QrEnv, string> = {
   mp: "或长按二维码直购（点数充入当前账号，到账自动提示）",
   "wechat-h5": "长按二维码前往小程序直购（点数充入当前账号，到账自动提示）",
-  mobile: "或微信扫码直购（点数充入当前账号，到账自动提示）",
+  mobile: "点「打开微信继续」充值。付完回到此页，再点「我已完成」。",
   desktop: "或手机微信扫码直购（点数充入当前账号，到账自动提示）",
 };
 import {
@@ -547,6 +547,7 @@ async function buildPoster(
   c: NameCardData,
   infoLine: string,
   diag?: Diagnosis,
+  opts?: { hint?: string },
 ): Promise<{ png: string; jpg: string }> {
   const W = 720,
     H = 1280;
@@ -794,7 +795,7 @@ async function buildPoster(
   await drawPosterFooter(g, W, H, {
     qrPath: "/naming",
     brand: "对脉名鉴 · 宝宝起名",
-    hint: "扫码打开网页版，为宝宝定制好名",
+    hint: opts?.hint ?? "扫码打开网页版，为宝宝定制好名",
     note: "五行喜用 · 五格数理 · 音律韵味 · 典籍出处",
   });
   return exportPoster(cv);
@@ -1021,6 +1022,15 @@ function Naming() {
   // 书名轴（V171）：书目树来自管理端维护的 t_classic_book，取不到时整块隐藏、退化为类目轴
   const [bookTree, setBookTree] = useState<ClassicBookTree | null>(null);
   const [booksSel, setBooksSel] = useState<string[]>([]);
+  const [siblingBook, setSiblingBook] = useState("");
+  const [siblingHidden, setSiblingHidden] = useState(false);
+  useEffect(() => {
+    try {
+      setSiblingBook(localStorage.getItem("naming_sibling_book") || "");
+    } catch {
+      /* 读不到就不当上次用过书 */
+    }
+  }, []);
   /** 《典籍馆》深链带入的书名（可单独移除，与类目偏好互不影响） */
   const [preferBook, setPreferBook] = useState<string | null>(() => preferSearch["book"] ?? null);
   const [classicGroup, setClassicGroup] = useState(() => {
@@ -1184,13 +1194,16 @@ function Naming() {
 
   // 开始推演前检：未开通畅享且余额足以扣本次点数 → 先弹"开通畅享"建议（点数开通），
   // 用户可选直接生成或先开畅享；余额不足走原流程（服务端 402 弹充值引导）
+  const hasBatchRef = useRef(false);
   const handleStartClick = () => {
     if (passInfo?.active || trial) {
       start(false);
       return;
     }
     const balance = getAuthUser()?.tokenBalance ?? 0;
-    if (balance >= namingPrice) {
+    const dayPrice = passInfo?.dayPricePoints ?? 40;
+    // 第一次生成直接走：不在付费前插入畅享选择。同一晚已经出过一批、余额够开 24 小时，再建议畅享。
+    if (hasBatchRef.current && balance >= dayPrice) {
       setPrecheckOpen(true);
       return;
     }
@@ -1287,6 +1300,9 @@ function Naming() {
   const [aiDelta, setAiDelta] = useState("");
   const [error, setError] = useState("");
   const [cards, setCards] = useState<NameCardData[]>([]);
+  useEffect(() => {
+    hasBatchRef.current = cards.length > 0;
+  }, [cards.length]);
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
   const excludeRef = useRef<string[]>([]);
   const [placeName, setPlaceName] = useState("");
@@ -1300,7 +1316,13 @@ function Naming() {
   const [compareSel, setCompareSel] = useState<string[]>([]);
   const [slowHint, setSlowHint] = useState(false);
   const [excludedCount, setExcludedCount] = useState(0);
-  const [poster, setPoster] = useState<{ name: string; url: string; jpg: string } | null>(null);
+  const [poster, setPoster] = useState<{
+    name: string;
+    url: string;
+    jpg: string;
+    decided?: boolean;
+    source?: string;
+  } | null>(null);
   const [shortlist, setShortlist] = useState<string[]>([]);
   const [posterBusy, setPosterBusy] = useState(false);
   const streamRef = useRef<StreamHandle | null>(null);
@@ -1332,6 +1354,7 @@ function Naming() {
         if (!alive || !s?.unlocked) return;
         setVoteUnlockGranted(true);
         track("naming_unlock_vote_reached", { source: s.unlockSource || "VOTE" });
+        track("family_decided", { reason: "vote", source: s.unlockSource || "VOTE" });
         await unlockReport({ auto: true });
       } catch {
         /* 网络抖动：下一轮再查 */
@@ -1597,6 +1620,14 @@ function Naming() {
           setReportId(d.reportId || "");
           autoUnlockRef.current = false;
           track("naming_generate_done", { cards: (d.cards || []).length, trial: !!d.freeTrial });
+          const usedBook = booksSel[0];
+          if (usedBook) {
+            try {
+              localStorage.setItem("naming_sibling_book", usedBook);
+            } catch {
+              /* 隐私模式写不进去不影响出结果 */
+            }
+          }
           setDiagnosis((prev) => ({ ...(prev || {}), ...d, aiGenerated: d.aiGenerated !== false }));
           setLoading(false);
           refreshPass();
@@ -1820,6 +1851,26 @@ function Naming() {
     return { pairs: [...byPair.entries()].sort((a, b) => a[0] - b[0]), singles };
   }, [twin, sortedCards]);
   const chips = "rounded-full px-3 py-1.5 text-xs font-medium transition-colors";
+  const paywallCanVote =
+    upgradeMode === "insufficient" && !!reportId && (diagnosis?.lockedCount ?? 0) > 0;
+  const payPanel = (
+    <ScanBuyPanel
+      trackWhere="naming_paywall"
+      includePasses={upgradeMode === "locked"}
+      continueLabel={paywallCanVote ? "我已完成，继续看报告" : "我已完成，继续生成"}
+      onContinue={() => {
+        if (paywallCanVote) {
+          unlockReport();
+          return;
+        }
+        setUpgradeOpen(false);
+        start(false);
+      }}
+      onArrived={() => {
+        if (reportId && (diagnosis?.lockedCount ?? 0) > 0) unlockReport({ auto: true });
+      }}
+    />
+  );
 
   /** 名字卡渲染（单胎网格 / 双胞胎对内共用）。预览态的「收藏」也走登录墙：
    *  匿名收藏只落 localStorage，用户会误以为结果已保存到账号。 */
@@ -1858,6 +1909,32 @@ function Naming() {
           setPosterBusy(false);
         }
       }}
+      onDecide={
+        preview
+          ? () => goLogin("naming_decide")
+          : async () => {
+              if (!shortlist.includes(c.name)) toggleShortlist(c.name);
+              track("family_decided", { reason: "chosen", name: c.name });
+              setPosterBusy(true);
+              try {
+                const shot = await buildPoster(c, infoLine, diagnosis ?? undefined, {
+                  hint: "家里选定的名字 · 出处见上方原文",
+                });
+                const source = c.classicSource || "";
+                setPoster({
+                  name: c.name,
+                  url: shot.png,
+                  jpg: shot.jpg,
+                  decided: true,
+                  ...(source ? { source } : {}),
+                });
+              } catch {
+                /* 忽略：canvas 异常 */
+              } finally {
+                setPosterBusy(false);
+              }
+            }
+      }
       picked={picked.includes(c.name)}
       onPick={() => togglePick(c.name)}
       wuge={wugeCells(c)}
@@ -1934,6 +2011,34 @@ function Naming() {
                     填个示例
                   </button>
                 </div>
+
+                {siblingBook && !siblingHidden && !booksSel.includes(siblingBook) ? (
+                  <div className="flex items-start justify-between gap-3 rounded-xl bg-vermilion-wash px-3 py-2.5">
+                    <p className="text-sm leading-relaxed text-ink">
+                      上次用《{siblingBook}》起过名。这次沿用同一部书，兄弟姐妹的出处可以在一起。
+                    </p>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreferBook(siblingBook);
+                          track("naming_sibling_book", { book: siblingBook });
+                        }}
+                        className="rounded-lg bg-ink px-3 py-1.5 text-xs font-semibold text-paper"
+                      >
+                        沿用
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSiblingHidden(true)}
+                        aria-label="关闭"
+                        className="grid size-7 place-items-center rounded-full text-ink-soft hover:bg-white"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
                 {/* 小节一：宝宝信息（必填区） */}
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
@@ -3381,7 +3486,7 @@ function Naming() {
                         }}
                         className="text-xs font-medium text-vermilion-deep underline underline-offset-2"
                       >
-                        开通畅享不限次（点数开通） →
+                        24 小时畅享（{passInfo?.dayPricePoints ?? 40} 点） →
                       </button>
                     ) : null}
                     <button
@@ -3471,12 +3576,14 @@ function Naming() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h3 className="text-base font-semibold">
-                      {upgradeMode === "insufficient" ? "点数不足" : "本批 10 个名字已生成完毕"}
+                      {upgradeMode === "insufficient" ? "点数不足" : "这一批已经看完"}
                     </h3>
-                    <p className="mt-1 text-xs text-ink-soft">
+                    <p className="mt-1 text-xs leading-relaxed text-ink-soft">
                       {upgradeMode === "insufficient"
-                        ? `本次需 ${namingPrice} 点。两条路都能解锁：亲友投票免费，或充值点数`
-                        : "换一批继续推演需开通畅享，也可以再次付费生成新一批"}
+                        ? reportId && (diagnosis?.lockedCount ?? 0) > 0
+                          ? `先把喜欢的名字发到家庭群。满 ${voteThreshold || 3} 票，这份报告免费解锁。`
+                          : `本次需要 ${namingPrice} 点。打开微信充值，付完回到这里继续。`
+                        : `还要再换一批的话，先开 24 小时畅享（${passInfo?.dayPricePoints ?? 40} 点）。`}
                     </p>
                   </div>
                   <button
@@ -3491,87 +3598,67 @@ function Naming() {
                 {/* 免费路径（P0-3）：有未解锁报告时，把「亲友投票达标免费解锁」放在充值前面。
                     0 点用户在旧弹窗里只看到要钱的选项，撞墙即断头 */}
                 {upgradeMode === "insufficient" && reportId && (diagnosis?.lockedCount ?? 0) > 0 ? (
-                  <div className="mt-4 rounded-xl bg-vermilion-wash p-4 text-center">
-                    <p className="text-sm font-semibold text-vermilion-deep">
-                      免费解锁 · 亲友投票
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                      勾选 3~5 个喜欢的名字发给亲友，满 {voteThreshold || 3} 票这份报告自动免费解锁
-                    </p>
-                    <button
-                      onClick={wallVoteClick}
-                      className="mt-2.5 w-full rounded-xl bg-vermilion py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-vermilion-deep"
-                    >
-                      发起亲友投票（免费解锁全部）
-                    </button>
-                  </div>
+                  <button
+                    onClick={wallVoteClick}
+                    className="mt-4 w-full rounded-xl bg-vermilion py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-vermilion-deep"
+                  >
+                    用这几个名字发家庭投票
+                  </button>
                 ) : null}
-                <div className="mt-4 grid grid-cols-2 gap-2 text-left">
-                  <div className="rounded-xl bg-amber-50 p-3">
-                    <p className="text-xs font-medium text-amber-800">24 小时畅享</p>
-                    <p className="mt-0.5 text-xl font-bold text-amber-900">
-                      {passInfo?.dayPricePoints ?? 40} 点
-                    </p>
-                    <p className="mt-1 text-xs leading-snug text-ink-soft">
-                      当日不限次生成与换批
-                    </p>
-                    <button
-                      onClick={() => purchasePass("DAY")}
-                      disabled={purchasingPass !== ""}
-                      className="mt-2 w-full rounded-lg bg-amber-700 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-800 disabled:opacity-50"
-                    >
-                      {purchasingPass === "DAY" ? "开通中..." : "用点数开通"}
-                    </button>
-                  </div>
-                  <div className="rounded-xl bg-paper-3 p-3">
-                    <p className="text-xs font-medium text-ink-soft">包月畅享</p>
-                    <p className="mt-0.5 text-xl font-bold text-ink">
-                      {passInfo?.monthPricePoints ?? 100} 点
-                    </p>
-                    <p className="mt-1 text-xs leading-snug text-ink-soft">
-                      30 天不限次，适合慢慢挑
-                    </p>
-                    <button
-                      onClick={() => purchasePass("MONTH")}
-                      disabled={purchasingPass !== ""}
-                      className="mt-2 w-full rounded-lg bg-ink py-1.5 text-xs font-semibold text-paper transition-colors hover:bg-ink-soft disabled:opacity-50"
-                    >
-                      {purchasingPass === "MONTH" ? "开通中..." : "用点数开通"}
-                    </button>
-                  </div>
-                </div>
+                {upgradeMode === "locked" ? (
+                  <button
+                    onClick={() => purchasePass("DAY")}
+                    disabled={purchasingPass !== ""}
+                    className="mt-4 w-full rounded-xl bg-vermilion py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-vermilion-deep disabled:opacity-50"
+                  >
+                    {purchasingPass === "DAY"
+                      ? "开通中..."
+                      : `开通 24 小时畅享（${passInfo?.dayPricePoints ?? 40} 点）`}
+                  </button>
+                ) : null}
                 {passErr ? (
                   <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-700">
                     {passErr}
                   </p>
                 ) : null}
-                <div className="mt-4">
-                  <p className="mb-1.5 text-xs leading-relaxed font-medium text-ink-faint">
-                    {QR_HINT_BUY[qrEnv]}
-                  </p>
-                  <ScanBuyPanel
-                    trackWhere="naming_paywall"
-                    includePasses
-                    onArrived={() => {
-                      // 付完钱直接开报告（2026-11-12）：原来到账只弹「已到账 +N 点」，
-                      // 锁着的 7 个名字仍锁着，用户得关弹窗再点一次解锁——付费后这一步最容易掉
-                      if (reportId && (diagnosis?.lockedCount ?? 0) > 0) {
-                        unlockReport({ auto: true });
-                      }
-                    }}
-                  />
-                </div>
-                {upgradeMode === "locked" ? (
-                  <button
-                    onClick={() => {
-                      setUpgradeOpen(false);
-                      start(false);
-                    }}
-                    className="mt-3 w-full rounded-xl bg-ink py-2.5 text-sm font-semibold text-paper"
-                  >
-                    或再付 {namingPrice} 点生成新一批（不排除已看过）
-                  </button>
-                ) : null}
+                {paywallCanVote || upgradeMode === "locked" ? (
+                  <details className="mt-4 rounded-xl bg-paper-2 p-3">
+                    <summary className="cursor-pointer list-none text-xs font-medium text-ink-soft">
+                      其他方式
+                    </summary>
+                    <div className="mt-3 space-y-3">
+                      {upgradeMode === "locked" ? (
+                        <>
+                          <button
+                            onClick={() => {
+                              setUpgradeOpen(false);
+                              start(false);
+                            }}
+                            className="w-full rounded-xl bg-ink py-2.5 text-sm font-semibold text-paper"
+                          >
+                            再付 {namingPrice} 点，生成新的一批
+                          </button>
+                          <button
+                            onClick={() => purchasePass("MONTH")}
+                            disabled={purchasingPass !== ""}
+                            className="w-full rounded-xl bg-paper-3 py-2.5 text-sm font-medium text-ink disabled:opacity-50"
+                          >
+                            {purchasingPass === "MONTH"
+                              ? "开通中..."
+                              : `包月畅享（${passInfo?.monthPricePoints ?? 100} 点）`}
+                          </button>
+                        </>
+                      ) : (
+                        <p className="text-xs leading-relaxed text-ink-soft">
+                          想马上看完这一份：充值 {namingPrice} 点（1 点 = 1 元）。
+                        </p>
+                      )}
+                      {payPanel}
+                    </div>
+                  </details>
+                ) : (
+                  <div className="mt-4">{payPanel}</div>
+                )}
                 {/* 免费出口（2026-11-12）：签到/邀请/投票的「免费得点」早就做在 /me，
                     弹窗里却没有任何链接指过去——生成前就被 402 拦住的用户（无 reportId，
                     连投票卡都不出现）在这里只剩「充值」一条路 */}
@@ -3598,10 +3685,9 @@ function Naming() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-base font-semibold">开始推演 · 余额足够</h3>
-                    <p className="mt-1 text-xs text-ink-soft">
-                      当前余额 {getAuthUser()?.tokenBalance ?? 0} 点，本次生成将消耗 {namingPrice}{" "}
-                      点。 开通畅享不限次更划算（生成与换一批都不再扣点）。
+                    <h3 className="text-base font-semibold">这一晚还要换一批</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+                      24 小时畅享 {passInfo?.dayPricePoints ?? 40} 点，生成和换一批都不再另扣。也可以只再付 {namingPrice} 点。
                     </p>
                   </div>
                   <button
@@ -3617,20 +3703,11 @@ function Naming() {
                   <button
                     onClick={() => purchasePass("DAY", true)}
                     disabled={purchasingPass !== ""}
-                    className="w-full rounded-xl bg-amber-700 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-800 disabled:opacity-50"
+                    className="w-full rounded-xl bg-vermilion py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-vermilion-deep disabled:opacity-50"
                   >
                     {purchasingPass === "DAY"
                       ? "开通中..."
-                      : `开通 24 小时畅享（${passInfo?.dayPricePoints ?? 40} 点）并开始推演`}
-                  </button>
-                  <button
-                    onClick={() => purchasePass("MONTH", true)}
-                    disabled={purchasingPass !== ""}
-                    className="w-full rounded-xl bg-ink py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-ink-soft disabled:opacity-50"
-                  >
-                    {purchasingPass === "MONTH"
-                      ? "开通中..."
-                      : `开通包月畅享（${passInfo?.monthPricePoints ?? 100} 点）并开始推演`}
+                      : `开通 24 小时畅享（${passInfo?.dayPricePoints ?? 40} 点）`}
                   </button>
                   <button
                     onClick={() => {
@@ -3639,8 +3716,22 @@ function Naming() {
                     }}
                     className="w-full rounded-xl bg-paper-3 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-vermilion-wash"
                   >
-                    暂不开通，直接生成（扣 {namingPrice} 点）
+                    只再付 {namingPrice} 点，生成这一批
                   </button>
+                  <details className="rounded-xl bg-paper-2 p-3">
+                    <summary className="cursor-pointer list-none text-xs font-medium text-ink-soft">
+                      其他方式
+                    </summary>
+                    <button
+                      onClick={() => purchasePass("MONTH", true)}
+                      disabled={purchasingPass !== ""}
+                      className="mt-3 w-full rounded-xl bg-ink py-2.5 text-sm font-semibold text-paper disabled:opacity-50"
+                    >
+                      {purchasingPass === "MONTH"
+                        ? "开通中..."
+                        : `包月畅享（${passInfo?.monthPricePoints ?? 100} 点）`}
+                    </button>
+                  </details>
                 </div>
                 {passErr ? (
                   <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-700">
@@ -3661,7 +3752,9 @@ function Naming() {
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold">起名海报 · {poster.name}</p>
+                  <p className="text-sm font-semibold">
+                    {poster.decided ? "家里选定" : "起名海报"} · {poster.name}
+                  </p>
                   <button
                     onClick={() => setPoster(null)}
                     aria-label="关闭"
@@ -3707,8 +3800,10 @@ function Naming() {
                             });
                           } else {
                             await navigator.share({
-                              title: `起名海报 ${poster.name}`,
-                              text: `为「${poster.name}」生成的起名海报`,
+                              title: poster.decided ? `家里选定 · ${poster.name}` : `起名海报 ${poster.name}`,
+                              text: poster.decided
+                                ? `我们定了「${poster.name}」${poster.source ? `，出自${poster.source}` : ""}`
+                                : `为「${poster.name}」生成的起名海报`,
                               url: withAttribution("https://name.duimai.net/naming", shareSrcTag()),
                             });
                           }
@@ -3763,6 +3858,7 @@ function NameCardView({
   onCompare,
   onListen,
   onPoster,
+  onDecide,
   onShortlist,
   shortlisted = false,
   onDislike,
@@ -3779,6 +3875,7 @@ function NameCardView({
   onCompare?: () => void;
   onListen?: () => void;
   onPoster?: () => void;
+  onDecide?: () => void;
   onShortlist?: () => void;
   shortlisted?: boolean;
   onDislike?: () => void;
@@ -4324,6 +4421,19 @@ function NameCardView({
             </p>
           ) : null}
         </div>
+      ) : null}
+
+      {onDecide ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDecide();
+          }}
+          className="mt-3 w-full rounded-xl bg-vermilion py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-vermilion-deep"
+        >
+          就定这个
+        </button>
       ) : null}
 
       {/* P2 操作组：图标化常驻（试听 / 海报 / 收藏 / 详情） */}

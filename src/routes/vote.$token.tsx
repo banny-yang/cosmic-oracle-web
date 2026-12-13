@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/app-shell";
 import { get, post } from "@/lib/api";
 import { track } from "@/lib/track";
@@ -68,6 +68,13 @@ function VotePage() {
   const [gone, setGone] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [copied, setCopied] = useState(false);
+  const decidedRef = useRef(false);
+
+  useEffect(() => {
+    if (!session?.unlockGranted || decidedRef.current) return;
+    decidedRef.current = true;
+    track("family_decided", { reason: "vote" });
+  }, [session?.unlockGranted]);
 
   useEffect(() => {
     setMyChoice(localStorage.getItem("dm_vote_" + token) || "");

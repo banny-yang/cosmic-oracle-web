@@ -436,6 +436,12 @@ interface Diagnosis {
   avoidSummary?: string | null;
   freeTrial?: boolean;
   lockedCount?: number;
+  lockedPreviews?: {
+    maskedName: string;
+    classicSource?: string | null;
+    recommendScore?: number | null;
+    elements?: string[];
+  }[];
   climateElement?: string;
   unlockTip?: string;
   /** 免登录预览（后端 /naming/preview）：true 时 cards 仅 3 张方向卡，完整报告需登录生成。 */
@@ -1263,11 +1269,15 @@ function Naming() {
   // 撞墙弹窗里的免费路径（P0-3，2026-11-12）：0 点用户解锁弹窗原来只有「用点数开卡」
   // 和「扫码充值」，亲友投票免费解锁这条已建好的路没露出来，撞墙即断头
   //（本周 5 人撞墙、3 人点解锁、0 人付款）。收起弹窗、进入勾选态、滚到结果区，
-  // 勾 3~5 个名字发起投票后亲友投票达标即服务端免费解锁（复用 createVote 轮询链路）。
+  // 勾 2~5 个名字发起投票后亲友投票达标即服务端免费解锁（复用 createVote 轮询链路）。
+  const enterVotePicking = () => {
+    setPicking(true);
+    setPicked((prev) => (prev.length === 0 ? cards.slice(0, 2).map((c) => c.name) : prev));
+  };
   const wallVoteClick = () => {
     track("naming_wall_vote_click", { locked: diagnosis?.lockedCount ?? 0 });
     setUpgradeOpen(false);
-    setPicking(true);
+    enterVotePicking();
     setTimeout(
       () => document.getElementById("naming-result")?.scrollIntoView({ behavior: "smooth" }),
       80,
@@ -1297,6 +1307,11 @@ function Naming() {
   // 等待期阶段文案：后端各阶段（排盘/典籍/五行/校验）耗时不定，前端按经验节奏轮换提示
   const [stageLabel, setStageLabel] = useState("");
   const [stageIdx, setStageIdx] = useState(-1);
+  const [stageTick, setStageTick] = useState(0);
+  const progressRef = useRef<HTMLElement | null>(null);
+  const resultTopRef = useRef<HTMLElement | null>(null);
+  const errorRef = useRef<HTMLElement | null>(null);
+  const wasLoadingRef = useRef(false);
   const [aiDelta, setAiDelta] = useState("");
   const [error, setError] = useState("");
   const [cards, setCards] = useState<NameCardData[]>([]);
@@ -1684,7 +1699,7 @@ function Naming() {
   };
 
   const createVote = async () => {
-    if (picked.length < 3 || picked.length > 5) return;
+    if (picked.length < 2 || picked.length > 5) return;
     setVoting(true);
     track("vote_create", { count: picked.length });
     try {
@@ -1750,9 +1765,11 @@ function Naming() {
     let i = 0;
     const setStage = (idx: number) => setStageLabel(stages[idx] ?? "");
     setStage(0);
+    setStageTick(0);
     const timer = setInterval(() => {
       i = Math.min(i + 1, stages.length - 1);
       setStage(i);
+      setStageTick(i);
     }, 15000);
     return () => clearInterval(timer);
   }, [loading]);
@@ -1802,6 +1819,46 @@ function Naming() {
   }, []);
 
   const hasResult = cards.length > 0;
+  const ssePct =
+    stageIdx >= 0 ? Math.min(95, Math.round(((stageIdx + 1) / STAGES.length) * 100)) : 0;
+  const tickPct = [15, 35, 55, 75, 90][stageTick] ?? 15;
+  const progressPct = Math.max(ssePct, tickPct);
+
+  // 手机端：开始生成时收起键盘并滚到进度卡；生成结束/报错时滚到结果/错误顶部
+  useEffect(() => {
+    if (loading) {
+      wasLoadingRef.current = true;
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      const raf = requestAnimationFrame(() => {
+        progressRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      // iOS Safari / 微信 WebView 键盘收起可能产生视口回弹，180ms 后兜底修正一次
+      const timer = window.setTimeout(() => {
+        const el = progressRef.current;
+        if (!el) return;
+        const top = el.getBoundingClientRect().top;
+        if (top < 0 || top > window.innerHeight * 0.45) {
+          el.scrollIntoView({ behavior: "auto", block: "start" });
+        }
+      }, 180);
+      return () => {
+        cancelAnimationFrame(raf);
+        window.clearTimeout(timer);
+      };
+    }
+    if (!wasLoadingRef.current) return;
+    wasLoadingRef.current = false;
+    const raf = requestAnimationFrame(() => {
+      if (hasResult && resultTopRef.current) {
+        resultTopRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (error && errorRef.current) {
+        errorRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [loading, hasResult, error]);
   const zodiacInfo = diagnosis?.zodiacGuide ?? null;
   const trial = !!diagnosis?.freeTrial && (diagnosis?.lockedCount ?? 0) > 0;
   const preview = !!diagnosis?.preview;
@@ -1856,7 +1913,7 @@ function Naming() {
   const payPanel = (
     <ScanBuyPanel
       trackWhere="naming_paywall"
-      includePasses={upgradeMode === "locked"}
+      compactPaywall
       continueLabel={paywallCanVote ? "我已完成，继续看报告" : "我已完成，继续生成"}
       onContinue={() => {
         if (paywallCanVote) {
@@ -2813,11 +2870,24 @@ function Naming() {
 
           {/* 生成进度 */}
           {loading ? (
-            <section className="ink-in d1 mt-7 rounded-2xl bg-white p-5">
-              <div className="flex items-center gap-3">
-                <span className="size-2 animate-pulse rounded-full bg-vermilion" />
-                <p className="text-sm font-medium">正在生成…</p>
+            <section
+              ref={progressRef}
+              className="ink-in d1 mt-7 scroll-mt-20 rounded-2xl bg-white p-5"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="size-2 animate-pulse rounded-full bg-vermilion" />
+                  <p className="text-sm font-medium">正在生成…</p>
+                </div>
+                <span className="text-xs font-medium text-vermilion-deep">{progressPct}%</span>
               </div>
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-paper-3">
+                <div
+                  className="h-full rounded-full bg-vermilion transition-[width] duration-500 ease-out"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              {stageLabel ? <p className="mt-2 text-xs text-ink-soft">{stageLabel}</p> : null}
               <ol className="mt-4 space-y-2.5">
                 {STAGES.map((s, i) => (
                   <li key={s} className="flex items-center gap-2.5 text-sm">
@@ -2896,7 +2966,10 @@ function Naming() {
           ) : null}
 
           {error && !loading ? (
-            <section className="ink-in mt-7 rounded-2xl bg-white p-5 text-center">
+            <section
+              ref={errorRef}
+              className="ink-in mt-7 scroll-mt-20 rounded-2xl bg-white p-5 text-center"
+            >
               <p className="text-sm text-vermilion-deep">{error}</p>
               <button
                 onClick={handleStartClick}
@@ -2909,7 +2982,10 @@ function Naming() {
 
           {/* 宝宝信息 + 五行分析 */}
           {diagnosis && hasResult ? (
-            <section className="ink-in d1 mt-7 rounded-2xl bg-white p-5 transition-colors hover:bg-vermilion-wash">
+            <section
+              ref={resultTopRef}
+              className="ink-in d1 mt-7 scroll-mt-20 rounded-2xl bg-white p-5 transition-colors hover:bg-vermilion-wash"
+            >
               {/* 信息头：宝宝为纲，生日/出生地为注，层级分明 */}
               <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
                 <div className="min-w-0">
@@ -3301,91 +3377,110 @@ function Naming() {
                 </div>
               )}
 
-              {trial || preview
-                ? Array.from({ length: Math.min(diagnosis?.lockedCount ?? 0, 3) }).map((_, i) => (
-                    <div
-                      key={"lock" + i}
-                      className="relative min-h-56 overflow-hidden rounded-2xl bg-white"
-                    >
-                      <div className="space-y-2 p-5 blur-[6px]" aria-hidden>
-                        <div className="h-7 w-24 rounded bg-paper-3" />
-                        <div className="h-3 w-40 rounded bg-paper-3" />
-                        <div className="h-3 w-28 rounded bg-paper-3" />
-                        <div className="h-16 rounded-xl bg-paper-3" />
-                      </div>
-                      <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-paper-2">
-                        {preview ? (
-                          <>
-                            <ShieldCheck aria-hidden className="size-6 text-ink-soft" />
-                            <p className="text-sm font-semibold text-vermilion-deep">
-                              登录后生成完整 {cards.length + (diagnosis?.lockedCount ?? 0)} 个方案
-                            </p>
-                            <p className="px-6 text-center text-sm leading-relaxed text-ink-soft">
-                              免登录仅展示 3 个方向预览；登录后逐字解读、五格音律、生肖契合与亲友投票全部解锁
-                            </p>
-                            <button
-                              onClick={() => goLogin()}
-                              className="mt-1 rounded-xl bg-vermilion px-5 py-2.5 text-xs font-semibold text-paper"
-                            >
-                              登录看完整方案
-                            </button>
-                          </>
-                        ) : i === 0 ? (
-                          <>
-                            <Lock aria-hidden className="size-6 text-ink-soft" />
-                            <p className="text-sm font-semibold text-vermilion-deep">
-                              剩余 {diagnosis?.lockedCount} 个名字已生成
-                            </p>
-                            <p className="px-6 text-center text-sm leading-relaxed text-ink-soft">
-                              同一份报告直接取回，不必重新生成
-                              <br />
-                              {passInfo?.active
-                                ? "畅享期内免费解锁，正在取回…"
-                                : `网页与小程序的点数通用 · ${namingPrice} 点一次`}
-                            </p>
-                            <button
-                              onClick={() => void unlockReport()}
-                              disabled={unlocking || !!passInfo?.active}
-                              className="mt-1 rounded-xl bg-vermilion px-5 py-2.5 text-xs font-semibold text-paper disabled:opacity-60"
-                            >
-                              {passInfo?.active
-                                ? "畅享期内自动解锁中…"
-                                : unlocking
-                                  ? "解锁中…"
-                                  : `解锁全部 · ${namingPrice} 点`}
-                            </button>
-                            {/* 第二条路径：不掏点也能解锁——勾选几个名字发起亲友投票，
-                                满阈值后服务端免费解锁，同时把链接分享出去（裂变） */}
-                            <button
-                              onClick={() => setPicking(true)}
-                              disabled={!!passInfo?.active}
-                              className="rounded px-2 py-1 text-xs font-medium text-vermilion-deep underline underline-offset-2 disabled:opacity-60"
-                            >
-                              或发起亲友投票 · 满 {voteThreshold || 3} 票免费解锁
-                            </button>
-                            {unlockErr ? (
-                              <p role="alert" className="px-6 text-center text-xs text-vermilion-deep">
-                                {unlockErr}
+              {trial ? (
+                <section className="mt-5 rounded-2xl border border-vermilion/20 bg-white p-5">
+                  <div className="flex items-start gap-2.5">
+                    <Lock aria-hidden className="mt-0.5 size-5 shrink-0 text-vermilion-deep" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-vermilion-deep">
+                        剩余 {diagnosis?.lockedCount} 个名字已生成
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+                        同一份报告直接取回，不必重新生成 ·{" "}
+                        {passInfo?.active
+                          ? "畅享期内免费解锁，正在取回…"
+                          : `${namingPrice} 点解锁全部`}
+                      </p>
+                    </div>
+                  </div>
+                  {diagnosis?.lockedPreviews?.length ? (
+                    <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                      {diagnosis.lockedPreviews.map((p, idx) => {
+                        const head = p.maskedName.endsWith("*")
+                          ? p.maskedName.slice(0, -1)
+                          : p.maskedName;
+                        const masked = p.maskedName.endsWith("*");
+                        return (
+                          <div
+                            key={`${p.maskedName}-${idx}`}
+                            className="rounded-xl bg-paper-2 p-3"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-sm font-semibold text-ink">
+                                {head}
+                                {masked ? <span className="text-ink-faint">*</span> : null}
+                              </span>
+                              {typeof p.recommendScore === "number" ? (
+                                <span className="shrink-0 rounded bg-vermilion-wash px-1.5 py-0.5 text-[11px] font-medium text-vermilion-deep">
+                                  {p.recommendScore} 分
+                                </span>
+                              ) : null}
+                            </div>
+                            {p.classicSource ? (
+                              <p className="mt-1.5 truncate text-xs text-ink-soft">
+                                {p.classicSource}
                               </p>
                             ) : null}
-                            <p className="px-6 text-center text-sm leading-relaxed text-ink-soft">
-                              {QR_HINT_LOCK[qrEnv]}
-                            </p>
-                          </>
-                        ) : (
-                          <>
-                            <Lock aria-hidden className="size-5 text-ink-soft/70" />
-                            <p className="text-xs text-ink-soft">解锁后可见</p>
-                          </>
-                        )}
-                      </div>
+                            {p.elements?.length ? (
+                              <p className="mt-0.5 text-[11px] text-ink-faint">
+                                {p.elements.join(" · ")}
+                              </p>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
-                  ))
-                : null}
+                  ) : null}
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                    <button
+                      onClick={() => void unlockReport()}
+                      disabled={unlocking || !!passInfo?.active}
+                      className="flex-1 rounded-xl bg-vermilion py-2.5 text-sm font-semibold text-paper disabled:opacity-60"
+                    >
+                      {passInfo?.active
+                        ? "畅享期内自动解锁中…"
+                        : unlocking
+                          ? "解锁中…"
+                          : `解锁全部 · ${namingPrice} 点`}
+                    </button>
+                    <button
+                      onClick={enterVotePicking}
+                      disabled={!!passInfo?.active}
+                      className="flex-1 rounded-xl bg-vermilion-wash py-2.5 text-sm font-medium text-vermilion-deep disabled:opacity-60"
+                    >
+                      亲友投票免费解锁（满 {voteThreshold || 2} 票）
+                    </button>
+                  </div>
+                  {unlockErr ? (
+                    <p role="alert" className="mt-2.5 text-center text-xs text-vermilion-deep">
+                      {unlockErr}
+                    </p>
+                  ) : null}
+                  <p className="mt-2.5 text-center text-xs leading-relaxed text-ink-soft">
+                    {QR_HINT_LOCK[qrEnv]}
+                  </p>
+                </section>
+              ) : preview ? (
+                <section className="mt-5 flex flex-col items-center gap-2 rounded-2xl bg-paper-2 p-6 text-center">
+                  <ShieldCheck aria-hidden className="size-6 text-ink-soft" />
+                  <p className="text-sm font-semibold text-vermilion-deep">
+                    登录后生成完整 {cards.length + (diagnosis?.lockedCount ?? 0)} 个方案
+                  </p>
+                  <p className="px-4 text-sm leading-relaxed text-ink-soft">
+                    免登录仅展示 3 个方向预览；登录后逐字解读、五格音律、生肖契合与亲友投票全部解锁
+                  </p>
+                  <button
+                    onClick={() => goLogin()}
+                    className="mt-1 rounded-xl bg-vermilion px-6 py-2.5 text-xs font-semibold text-paper"
+                  >
+                    登录看完整方案
+                  </button>
+                </section>
+              ) : null}
 
               {picking ? (
                 <p className="mt-5 text-center text-xs text-ink-soft">
-                  已选 {picked.length}/5，勾选 3~5 个名字发起投票
+                  已选 {picked.length}/5，勾选 2~5 个名字发起投票
                 </p>
               ) : null}
 
@@ -3399,7 +3494,7 @@ function Naming() {
                       取消
                     </button>
                     <button
-                      disabled={voting || picked.length < 3}
+                      disabled={voting || picked.length < 2}
                       onClick={createVote}
                       className="flex-1 rounded-xl bg-vermilion py-3 text-sm font-semibold text-paper disabled:opacity-50"
                     >
@@ -3425,7 +3520,7 @@ function Naming() {
                             : `换一批 · 再付 ${namingPrice} 点${excludedCount ? `（已排除 ${excludedCount} 个）` : ""}`}
                     </button>
                     <button
-                      onClick={() => (preview ? goLogin() : setPicking(true))}
+                      onClick={() => (preview ? goLogin() : enterVotePicking())}
                       className="flex-1 rounded-xl bg-vermilion py-3 text-sm font-semibold text-paper"
                     >
                       {preview ? "登录后发起亲友投票" : "发起亲友投票"}
@@ -3457,7 +3552,7 @@ function Naming() {
                   <p className="text-xs text-ink-soft">
                     「换一批」自动排除已看过的名字
                     {passInfo?.active ? " · 畅享期内不限次" : ` · 每次再付 ${namingPrice} 点`} ·
-                    勾选 3~5 个还可发起亲友投票
+                    勾选 2~5 个还可发起亲友投票
                   </p>
                   <div className="mt-1 flex flex-wrap items-center justify-center gap-4">
                     <button
@@ -3542,7 +3637,7 @@ function Naming() {
                     {voteUnlockGranted
                       ? "票数已达标，剩余名字已自动解锁。"
                       : trial
-                        ? `发给家人投票：满 ${voteThreshold || 3} 票，这份报告的剩余 ${diagnosis?.lockedCount ?? 0} 个名字自动免费解锁，不用花点数。`
+                        ? `发给家人投票：满 ${voteThreshold || 2} 票，这份报告的剩余 ${diagnosis?.lockedCount ?? 0} 个名字自动免费解锁，不用花点数。`
                         : "发给家人投票，选出大家都喜欢的那个。"}
                   </p>
                   <p className="mt-2 break-all rounded-lg bg-paper px-3 py-2 text-xs text-ink">
@@ -3559,6 +3654,38 @@ function Naming() {
                   </button>
                 </section>
               ) : null}
+
+              {/* 低门槛下一步：带入本次宝宝生辰喜用，免费评测家里已有的备选名字 */}
+              <section className="mt-5 flex flex-col items-center gap-2 rounded-2xl bg-white p-5 text-center transition-colors hover:bg-vermilion-wash">
+                <p className="text-sm font-semibold text-ink">家里已经有备选名字了？</p>
+                <p className="text-xs leading-relaxed text-ink-soft">
+                  免费测测它的典籍出处、音律声调，
+                  {diagnosis?.primaryElement
+                    ? `并对照本次宝宝的生辰喜用（喜${ELEMENT_ZH[diagnosis.primaryElement]}）有没有冲突。`
+                    : "并对照宝宝的生辰喜用有没有冲突。"}
+                </p>
+                <Link
+                  to="/name-eval"
+                  search={{
+                    x: surname.trim() || undefined,
+                    m: undefined,
+                    src: undefined,
+                    ...(birthMode !== "xiyong" && calType === "solar" && birthDate
+                      ? {
+                          bd: birthDate,
+                          bt: birthTime || undefined,
+                          bp: placeName || undefined,
+                          lat: lat || undefined,
+                          lng: lng || undefined,
+                        }
+                      : {}),
+                  }}
+                  onClick={() => track("naming_to_eval_cta", { trial: trial ? 1 : 0 })}
+                  className="mt-1 inline-block rounded-xl bg-paper-3 px-5 py-2 text-xs font-semibold text-vermilion-deep transition-colors hover:bg-vermilion hover:text-paper"
+                >
+                  免费评测备选名 →
+                </Link>
+              </section>
             </>
           ) : null}
 
@@ -3581,7 +3708,7 @@ function Naming() {
                     <p className="mt-1 text-xs leading-relaxed text-ink-soft">
                       {upgradeMode === "insufficient"
                         ? reportId && (diagnosis?.lockedCount ?? 0) > 0
-                          ? `先把喜欢的名字发到家庭群。满 ${voteThreshold || 3} 票，这份报告免费解锁。`
+                          ? `先把喜欢的名字发到家庭群。满 ${voteThreshold || 2} 票，这份报告免费解锁。`
                           : `本次需要 ${namingPrice} 点。打开微信充值，付完回到这里继续。`
                         : `还要再换一批的话，先开 24 小时畅享（${passInfo?.dayPricePoints ?? 40} 点）。`}
                     </p>
@@ -3829,18 +3956,20 @@ function Naming() {
             </div>
           ) : null}
 
-          {/* 常见问题（与 head 的 FAQPage 结构化数据同一份，GEO 可引用） */}
-          <section className="ink-in mt-11">
-            <h2 className="text-lg font-semibold tracking-wide">常见问题</h2>
-            <div className="mt-4 space-y-3">
-              {NAMING_FAQ.map((f) => (
-                <div key={f.q} className="rounded-2xl bg-white p-5">
-                  <p className="text-sm font-semibold">{f.q}</p>
-                  <p className="mt-1.5 text-sm leading-relaxed text-ink-soft text-pretty">{f.a}</p>
-                </div>
-              ))}
-            </div>
-          </section>
+          {/* 常见问题（与 head 的 FAQPage 结构化数据同一份，GEO 可引用；生成中隐藏避免手机端停留在底部 FAQ） */}
+          {!loading ? (
+            <section className="ink-in mt-11">
+              <h2 className="text-lg font-semibold tracking-wide">常见问题</h2>
+              <div className="mt-4 space-y-3">
+                {NAMING_FAQ.map((f) => (
+                  <div key={f.q} className="rounded-2xl bg-white p-5">
+                    <p className="text-sm font-semibold">{f.q}</p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-ink-soft text-pretty">{f.a}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </>
       )}
     </AppShell>

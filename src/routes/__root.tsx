@@ -142,6 +142,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
          就是这条 link 预载超时被中断产生的）。 */
     ],
     scripts: [
+      /* 站点 GEO 追踪脚本 */
+      {
+        src: "https://geo.duimai.net/i/9148fd28200b4d718450120ea3d9ebeb.js",
+        async: true,
+      },
       /* 头条搜索自动收录：等价于后台给的插入式片段（同一 script src + id="ttzz"），
          改用 async 标签避免第三方 CDN 阻塞首屏渲染 */
       ...(TOUTIAO_AUTO_PUSH

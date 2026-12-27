@@ -88,6 +88,8 @@ export interface ZodiacGuideView {
   info: ZodiacInfo;
   /** 是否为当前生肖年（当前生肖年每年立春自动切换）。 */
   current: boolean;
+  /** 是否为即将到来的下一个生肖年（如 2026 马年提前展示 2027 羊年）。 */
+  upcoming?: boolean;
   names: ZodiacName[];
   preferredChars: ZodiacChar[];
   copy: ZodiacCopy;

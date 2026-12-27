@@ -57,12 +57,15 @@ function yuan(priceFen?: number): string {
 export function ScanBuyPanel({
   trackWhere = "scan_buy",
   includePasses = false,
+  compactPaywall = false,
   onArrived,
   onContinue,
   continueLabel = "我已完成，继续看报告",
 }: {
   trackWhere?: string;
   includePasses?: boolean;
+  /** 起名付费墙精简模式：仅保留「¥9.9 解锁这 10 个名字」与「¥39.9 24 小时不限次」二选一。 */
+  compactPaywall?: boolean;
   /** 本次会话确认到账时回调（点数差额）；父级据此自动解锁，免去「关弹窗再点一次」 */
   onArrived?: (delta: number) => void;
   /** 用户从微信回来后手动继续（轮询未赶上时） */
@@ -97,6 +100,12 @@ export function ScanBuyPanel({
   const passTiers = includePasses
     ? list.filter((s) => s.kind === "DAY_PASS" || s.kind === "MONTH_PASS")
     : [];
+  const compactUnlockSku = compactPaywall
+    ? list.find((s) => s.productId === "vp_points_10") || pointTiers[0]
+    : undefined;
+  const compactDayPassSku = compactPaywall
+    ? list.find((s) => s.productId === "vp_naming_day") || list.find((s) => s.kind === "DAY_PASS")
+    : undefined;
   const selectedSku = list.find((s) => s.productId === selected);
   const selectedIsPass = selectedSku?.kind === "DAY_PASS" || selectedSku?.kind === "MONTH_PASS";
 
@@ -203,7 +212,10 @@ export function ScanBuyPanel({
       .then((res) => {
         const arr = Array.isArray(res) ? res : [];
         setSkus(arr);
-        const first = arr.find((s) => !s.kind || s.kind === "POINTS") || arr[0];
+        const first =
+          (compactPaywall ? arr.find((s) => s.productId === "vp_points_10") : undefined) ||
+          arr.find((s) => !s.kind || s.kind === "POINTS") ||
+          arr[0];
         if (first) setSelected(first.productId);
       })
       .catch(() => setSkus([]));
@@ -223,11 +235,11 @@ export function ScanBuyPanel({
 
   // 畅享档价格/生效状态：登录后拉一次（价格来自后台配置，缺省 40 / 100 点）
   useEffect(() => {
-    if (!includePasses || !loggedIn) return;
+    if ((!includePasses && !compactPaywall) || !loggedIn) return;
     get<PassStatus>("/api/v1/naming/pass/status", {}, { timeoutMs: 6000 })
       .then((r) => setPassInfo(r || null))
       .catch(() => {});
-  }, [includePasses, loggedIn]);
+  }, [includePasses, compactPaywall, loggedIn]);
 
   // 选中档位 → 生成专属动态码（携带账号绑定 + 档位预选）；畅享档同样出码（小程序 ¥ 现金购买）
   useEffect(() => {
@@ -311,7 +323,55 @@ export function ScanBuyPanel({
         </p>
       ) : null}
 
-      {pointTiers.length ? (
+      {compactPaywall && (compactUnlockSku || compactDayPassSku) ? (
+        <div className="grid grid-cols-2 gap-2.5">
+          {compactUnlockSku ? (
+            <button
+              type="button"
+              onClick={() => setSelected(compactUnlockSku.productId)}
+              className={
+                "rounded-xl border p-3 text-left transition-colors " +
+                (selected === compactUnlockSku.productId
+                  ? "border-vermilion bg-vermilion-wash"
+                  : "border-transparent bg-paper-3 hover:bg-vermilion-wash")
+              }
+            >
+              <div className="flex items-center justify-between gap-1">
+                <p className="text-sm font-bold text-ink">解锁这 10 个名字</p>
+                <span className="shrink-0 rounded bg-vermilion/10 px-1.5 py-0.5 text-[10px] font-medium text-vermilion-deep">
+                  推荐
+                </span>
+              </div>
+              <p className="mt-1 text-base font-bold text-vermilion-deep">
+                ¥{yuan(compactUnlockSku.priceFen)}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-faint">
+                充 {compactUnlockSku.credits ?? 10} 点 · 立即解锁本批
+              </p>
+            </button>
+          ) : null}
+          {compactDayPassSku ? (
+            <button
+              type="button"
+              onClick={() => setSelected(compactDayPassSku.productId)}
+              className={
+                "rounded-xl border p-3 text-left transition-colors " +
+                (selected === compactDayPassSku.productId
+                  ? "border-vermilion bg-vermilion-wash"
+                  : "border-transparent bg-paper-3 hover:bg-vermilion-wash")
+              }
+            >
+              <p className="text-sm font-bold text-ink">24 小时不限次</p>
+              <p className="mt-1 text-base font-bold text-vermilion-deep">
+                ¥{yuan(compactDayPassSku.priceFen)}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-faint">24 小时内生成与换批不限次</p>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {!compactPaywall && pointTiers.length ? (
         <div>
           <p className="text-[11px] font-medium text-ink-faint">点数档位</p>
           <div className="mt-1.5 grid grid-cols-3 gap-2">
@@ -337,7 +397,7 @@ export function ScanBuyPanel({
         </div>
       ) : null}
 
-      {passTiers.length ? (
+      {!compactPaywall && passTiers.length ? (
         <div>
           <p className="text-[11px] font-medium text-ink-faint">
             {qrEnv === "wechat-h5" && h5Pay

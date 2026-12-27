@@ -276,7 +276,7 @@ function SurnameZodiacPage() {
           </Link>
         </div>
         <div className="mt-3">
-          <ZodiacYearHeadline info={info} current={view.current} />
+          <ZodiacYearHeadline info={info} current={view.current} upcoming={view.upcoming} />
           <ZodiacRadicalChips info={info} />
           <ZodiacTips tips={copy.tips} />
           <ZodiacCharChips chars={preferredChars} />

@@ -84,6 +84,12 @@ interface ReportResult {
   criticalBoundary?: { type?: string; near?: string; minutes?: number; note?: string } | null;
   zodiacGuide?: ZodiacInfo | null;
   lockedCount?: number;
+  lockedPreviews?: {
+    maskedName: string;
+    classicSource?: string | null;
+    recommendScore?: number | null;
+    elements?: string[];
+  }[];
   unlockTip?: string;
   reportId?: string;
 }
@@ -411,6 +417,32 @@ function RecordDetail() {
                 不需要重新生成：解锁后同一份报告直接取回剩余名字，可反复打开、可复制带走。
                 解锁按一次起名扣 {namingPrice} 点，畅享卡有效期内免费。
               </p>
+              {diag?.lockedPreviews?.length ? (
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {diag.lockedPreviews.map((p, idx) => (
+                    <div key={`${p.maskedName}-${idx}`} className="rounded-xl bg-paper-2 p-2.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-sm font-semibold text-ink">{p.maskedName}</span>
+                        {typeof p.recommendScore === "number" ? (
+                          <span className="shrink-0 text-[11px] font-medium text-vermilion-deep">
+                            {p.recommendScore} 分
+                          </span>
+                        ) : null}
+                      </div>
+                      {p.classicSource ? (
+                        <p className="mt-1 truncate text-[11px] text-ink-soft">
+                          {p.classicSource}
+                        </p>
+                      ) : null}
+                      {p.elements?.length ? (
+                        <p className="mt-0.5 text-[11px] text-ink-faint">
+                          {p.elements.join(" · ")}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
                   onClick={handleUnlock}
@@ -423,7 +455,7 @@ function RecordDetail() {
               </div>
               {needRecharge ? (
                 <div className="mt-4 border-t border-vermilion/15 pt-4">
-                  <ScanBuyPanel trackWhere="records_unlock" />
+                  <ScanBuyPanel trackWhere="records_unlock" compactPaywall />
                 </div>
               ) : null}
             </section>

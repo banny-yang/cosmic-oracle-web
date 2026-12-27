@@ -14,8 +14,6 @@ import {
   Baby,
   Bell,
   BookOpen,
-  Coins,
-  Grid3x3,
   Heart,
   HeartHandshake,
   Library,
@@ -30,7 +28,7 @@ import {
 /**
  * 全站顶栏功能菜单：管理端关闭的功能（t_feature.enabled=false）自动隐藏。
  * 价格在各功能页内动态展示，菜单只放入口；lucide 线性图标与右侧胶囊图标风格统一。
- * 顺序口径：取名/姓名文化在前，命理向功能（缘分匹配/八字合婚/六爻/奇门）统一排在末尾。
+ * 顺序口径：取名/姓名文化在前，关系向功能（缘分匹配/八字合婚）统一排在末尾「更多」。
  */
 const FEATURE_MENU = [
   { to: "/naming", code: "BABY_NAMING", icon: Baby, title: "宝宝起名" },
@@ -44,12 +42,10 @@ const FEATURE_MENU = [
   title: string;
 }>;
 
-/** 命理向功能（同样受管理端开关控制）：按产品口径排在导航最末 */
+/** 关系向功能（同样受管理端开关控制）：按产品口径排在导航最末 */
 const FEATURE_MENU_TAIL = [
   { to: "/personality", code: "INSIGHT_PAIR", icon: HeartHandshake, title: "缘分匹配" },
   { to: "/marriage", code: "MARRIAGE_FIT", icon: Heart, title: "八字合婚" },
-  { to: "/liuyao", code: "DIVINATION", icon: Coins, title: "六爻占卜" },
-  { to: "/qimen", code: "QIMEN_JUDGE", icon: Grid3x3, title: "奇门断局" },
 ] as const satisfies ReadonlyArray<{
   to: string;
   code: string;
@@ -68,7 +64,7 @@ const STATIC_MENU = [
   title: string;
 }>;
 
-/** 顶栏功能菜单：姓名文化平铺；缘分 / 合婚 / 六爻 / 奇门收进「更多工具」。 */
+/** 顶栏功能菜单：姓名文化平铺；缘分 / 合婚收进「更多工具」。 */
 function FeatureNav({ vertical = false }: { vertical?: boolean }) {
   const path = useLocation().pathname;
   const enabled = {
@@ -77,8 +73,6 @@ function FeatureNav({ vertical = false }: { vertical?: boolean }) {
     INSIGHT_NAME: useFeatureEnabled("INSIGHT_NAME"),
     INSIGHT_PAIR: useFeatureEnabled("INSIGHT_PAIR"),
     MARRIAGE_FIT: useFeatureEnabled("MARRIAGE_FIT"),
-    DIVINATION: useFeatureEnabled("DIVINATION"),
-    QIMEN_JUDGE: useFeatureEnabled("QIMEN_JUDGE"),
     NAME_GALLERY: useFeatureEnabled("NAME_GALLERY"),
   };
   const head: ReadonlyArray<{ to: string; icon: LucideIcon; title: string }> = [

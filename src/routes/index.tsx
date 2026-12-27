@@ -59,7 +59,7 @@ interface SocialProof {
 const faqs = [
   {
     q: "对脉名鉴是什么？",
-    a: "对脉名鉴（name.duimai.net）是中文起名与姓名文化 Web 应用，浏览器直接使用无需下载。主路径是宝宝起名：一次 10 个有出处的名字，发到家庭群投票一起定。姓名共振在名字文化里；缘分、合婚、六爻、奇门收在「更多工具」。起名引擎基于 118 万句典籍语料，引文可回查古籍原文，内容仅供文化参考。",
+    a: "对脉名鉴（name.duimai.net）是中文起名与姓名文化 Web 应用，浏览器直接使用无需下载。主路径是宝宝起名：一次 10 个有出处的名字，发到家庭群投票一起定。姓名共振在名字文化里；缘分匹配与八字合婚收在「更多」菜单。起名引擎基于 118 万句典籍语料，引文可回查古籍原文，内容仅供文化参考。",
   },
   {
     q: "名字是怎么生成的？",
@@ -75,7 +75,7 @@ const faqs = [
   },
   {
     q: "有没有现成的好名字可以直接看？",
-    a: "有。名字灵感库（网页版路径 /names，免费浏览）收录 2900 多个好名字，按气质风格、性别、五行与典籍出处筛选，每个名字附拼音、出处原句与意蕴，挑中哪个就能按同款风格生成完整方案。",
+    a: "有。名字灵感库（网页版路径 /names，免费浏览）收录 6200 多个好名字，按气质风格、性别、五行与典籍出处筛选，每个名字附拼音、出处原句与意蕴，挑中哪个就能按同款风格生成完整方案。",
   },
   {
     q: "起名怎么收费？",
@@ -205,7 +205,7 @@ function Index() {
               applicationCategory: "LifestyleApplication",
               operatingSystem: "Web",
               description:
-                "中文起名与姓名文化 Web 应用：宝宝起名（典籍语料 + 真太阳时 + 喜用神 + 五格数理）、姓名解析、八字合婚、六爻与奇门，网页直接使用。",
+                "中文起名与姓名文化 Web 应用：宝宝起名（典籍语料 + 真太阳时 + 喜用神 + 五格数理）、姓名解析、名字评测与八字合婚，网页直接使用。",
               inLanguage: "zh-CN",
               featureList: [
                 "宝宝起名：一次 10 个有出处的名字，引文回查原文",
@@ -249,11 +249,8 @@ function Index() {
       {/* 真实运营数字：0 与空都不展示 */}
 
       {/* 运营数据（banner 下方的过渡条）：有真实数字才渲染，0 值隐藏（「今日已生成 0 组」伤信任） */}
-      {social && (social.todayCount || social.namingFamilies || social.avgMinutes) ? (
+      {social && (social.namingFamilies || social.avgMinutes) ? (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-ink-faint">
-          {social.todayCount ? (
-            <span>今日已生成 {fmt(social.todayCount)} 组方案</span>
-          ) : null}
           {social.namingFamilies ? <span>累计服务 {fmt(social.namingFamilies)} 个家庭</span> : null}
           {social.avgMinutes ? <span>平均 {Math.round(social.avgMinutes)} 分钟出一批</span> : null}
         </div>
@@ -325,9 +322,9 @@ function Index() {
         <ol className="mt-4 grid gap-3 md:grid-cols-3">
           {(
             [
-              ["勾", "从这一批里勾 3 到 5 个喜欢的名字"],
+              ["勾", "从这一批里勾 2 到 5 个喜欢的名字"],
               ["发", "把投票链接发到家庭群，家人免登录就能投"],
-              ["定", "票数达标后，这份报告里其余名字免费解锁"],
+              ["定", "满 2 票后，这份报告里其余名字免费解锁"],
             ] as const
           ).map(([seal, text]) => (
             <li key={seal} className="flex gap-3 rounded-2xl bg-white p-4">

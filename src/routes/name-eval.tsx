@@ -125,12 +125,48 @@ const hanCount = (v: string) => (v.match(/[\u4e00-\u9fa5]/g) ?? []).length;
 export const Route = createFileRoute("/name-eval")({
   component: NameEval,
   // 结果页可静态分享：评测是确定性规则引擎，同一名字每次结果一致，所以只用 URL 参数承载（?x=傅&m=既白）
-  validateSearch: (search: Record<string, unknown>) => ({
-    x: typeof search["x"] === "string" ? cleanSurname(search["x"]) : undefined,
-    m: typeof search["m"] === "string" ? cleanGiven(search["m"]) : undefined,
-    // 文章内链会带 ?src=article：原样留着，别让路由把它规范化掉
-    src: isSrcTag(search["src"] as string) ? (search["src"] as string) : undefined,
-  }),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    x?: string | undefined;
+    m?: string | undefined;
+    src?: string | undefined;
+    bd?: string | undefined;
+    bt?: string | undefined;
+    bp?: string | undefined;
+    lat?: number | undefined;
+    lng?: number | undefined;
+  } => {
+    const bd =
+      typeof search["bd"] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search["bd"])
+        ? search["bd"]
+        : undefined;
+    const bt =
+      typeof search["bt"] === "string" && /^\d{2}:\d{2}$/.test(search["bt"])
+        ? search["bt"]
+        : undefined;
+    const bp =
+      typeof search["bp"] === "string" ? search["bp"].trim().slice(0, 32) || undefined : undefined;
+    const latNum = Number(search["lat"]);
+    const lngNum = Number(search["lng"]);
+    const lat =
+      Number.isFinite(latNum) && latNum >= -90 && latNum <= 90 && latNum !== 0 ? latNum : undefined;
+    const lng =
+      Number.isFinite(lngNum) && lngNum >= -180 && lngNum <= 180 && lngNum !== 0
+        ? lngNum
+        : undefined;
+    return {
+      x: typeof search["x"] === "string" ? cleanSurname(search["x"]) || undefined : undefined,
+      m: typeof search["m"] === "string" ? cleanGiven(search["m"]) || undefined : undefined,
+      // 文章内链会带 ?src=article：原样留着，别让路由把它规范化掉
+      src: isSrcTag(search["src"] as string) ? (search["src"] as string) : undefined,
+      bd,
+      bt,
+      bp,
+      lat,
+      lng,
+    };
+  },
   head: () => ({
     links: [{ rel: "canonical", href: "https://name.duimai.net/name-eval" }],
     meta: [
@@ -265,12 +301,12 @@ function NameEval() {
   const [wuxingOn, setWuxingOn] = useState(true);
   const [sanCaiOn, setSanCaiOn] = useState(true);
   // 生辰对照可选：不填则只评名字。填了才请求喜用冲突，结果不写入分享链接。
-  const [birthOn, setBirthOn] = useState(false);
-  const [birthDate, setBirthDate] = useState("");
-  const [birthClock, setBirthClock] = useState("");
-  const [birthLat, setBirthLat] = useState(0);
-  const [birthLng, setBirthLng] = useState(0);
-  const [birthPlace, setBirthPlace] = useState("");
+  const [birthOn, setBirthOn] = useState(Boolean(search["bd"]));
+  const [birthDate, setBirthDate] = useState(search["bd"] ?? "");
+  const [birthClock, setBirthClock] = useState(search["bt"] ?? "");
+  const [birthLat, setBirthLat] = useState(search["lat"] ?? 0);
+  const [birthLng, setBirthLng] = useState(search["lng"] ?? 0);
+  const [birthPlace, setBirthPlace] = useState(search["bp"] ?? "");
   const [fit, setFit] = useState<WuxingFit | null>(null);
   const [fitKey, setFitKey] = useState("");
   const [fitLoading, setFitLoading] = useState(false);

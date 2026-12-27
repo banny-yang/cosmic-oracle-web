@@ -98,7 +98,7 @@ function ZodiacAnimalPage() {
     );
   }
 
-  const { info, copy, names, preferredChars, years, nextRound, current } = view;
+  const { info, copy, names, preferredChars, years, nextRound, current, upcoming } = view;
   // 收录窗口内的同生肖轮次（窗口外年份页 301 回本页，不外链自指重定向）
   const windowRounds = years.filter((r) => inZodiacYearWindow(r.year));
   const windowNext = nextRound && inZodiacYearWindow(nextRound) ? nextRound : null;
@@ -155,7 +155,7 @@ function ZodiacAnimalPage() {
       <div className="mt-7 rounded-2xl bg-white p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h3 className="text-base font-semibold">
-            {current ? "当前生肖年" : "最近一轮生肖年"} · 宜用与忌用部首
+            {current ? "当前生肖年" : upcoming ? "即将到来的生肖年" : "最近一轮生肖年"} · 宜用与忌用部首
           </h3>
           <Link
             to="/zodiac"
@@ -165,7 +165,7 @@ function ZodiacAnimalPage() {
           </Link>
         </div>
         <div className="mt-3">
-          <ZodiacYearHeadline info={info} current={current} />
+          <ZodiacYearHeadline info={info} current={current} upcoming={upcoming} />
           <ZodiacRadicalChips info={info} />
           <ZodiacTips tips={copy.tips} />
           <ZodiacCharChips chars={preferredChars} />

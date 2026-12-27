@@ -31,13 +31,22 @@ const chipOn = "rounded-full bg-vermilion-wash px-3 py-1 text-xs font-medium tex
 const chipOff = "rounded-full bg-paper-3 px-3 py-1 text-xs text-ink-soft";
 
 /** 生肖年抬头：生肖 + 干支年份 + 立春区间 + 年柱五行（年份由服务端现算，页面不写死）。 */
-export function ZodiacYearHeadline({ info, current }: { info: ZodiacInfo; current?: boolean }) {
+export function ZodiacYearHeadline({
+  info,
+  current,
+  upcoming,
+}: {
+  info: ZodiacInfo;
+  current?: boolean | undefined;
+  upcoming?: boolean | undefined;
+}) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="font-seal text-4xl leading-none text-ink">{info.animal}</p>
         <p className="text-sm font-medium text-ink">{ganzhiYearText(info)}</p>
         {current ? <span className={chipOn}>当前生肖年</span> : null}
+        {!current && upcoming ? <span className={chipOn}>即将到来</span> : null}
       </div>
       <p className="mt-2.5 text-xs text-ink-faint">
         生肖年以立春为界：{termRange(info)}（{info.termStartAt} 交节）

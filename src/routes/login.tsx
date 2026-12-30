@@ -13,7 +13,7 @@ const QR_HINT: Record<QrEnv, string> = {
   mp: "长按二维码 → 前往小程序确认登录，确认后自动返回本页。",
   "wechat-h5": "点击下方按钮即可微信一键登录（无需扫码）；也可长按下方二维码前往小程序确认。",
   mobile: "使用微信扫描二维码，在「对脉名鉴」小程序里确认后自动返回。",
-  desktop: "请用手机微信扫一扫二维码，在「对脉名鉴」小程序里确认后自动返回。",
+  desktop: "用手机微信扫一扫即可 3 秒登录，无需填写手机号；新用户首次登录即送 5 点，网页与小程序同账号互通。",
 };
 
 export const Route = createFileRoute("/login")({
@@ -55,11 +55,13 @@ function LoginPage() {
   const [qr, setQr] = useState("");
   const [ticket, setTicket] = useState("");
   const [qrErr, setQrErr] = useState("");
+  const [qrLoading, setQrLoading] = useState(false);
   const [qrWaiting, setQrWaiting] = useState(false);
   // 微信内一键登录（服务号 OAuth 静默授权）
   const [oauthBusy, setOauthBusy] = useState(false);
   const [oauthErr, setOauthErr] = useState("");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const autoQrRef = useRef(false);
 
   const loadCaptcha = useCallback(() => {
     get<{ captchaId: string; imageBase64: string }>("/api/v1/users/phone-captcha", {}, { auth: false })
@@ -77,9 +79,9 @@ function LoginPage() {
     };
   }, [loadCaptcha]);
 
-  /* 微信浏览器内默认落在「微信登录」页签：一键登录比扫码顺手（小程序/其它环境不变） */
+  /* 电脑端与微信浏览器默认落在「微信登录」页签：扫码/一键登录比填手机号顺手 */
   useEffect(() => {
-    if (qrEnv === "wechat-h5") setTab("wechat");
+    if (qrEnv === "wechat-h5" || qrEnv === "desktop") setTab("wechat");
   }, [qrEnv]);
 
   useEffect(() => {
@@ -128,9 +130,10 @@ function LoginPage() {
     }
   };
 
-  const createTicket = async () => {
+  const createTicket = useCallback(async () => {
     setQrErr("");
     setQr("");
+    setQrLoading(true);
     try {
       const r = await post<{ ticket?: string; qrCodeBase64?: string; urlLink?: string }>(
         "/api/v1/users/wechat/login-ticket",
@@ -139,12 +142,36 @@ function LoginPage() {
       );
       if (!r.ticket) throw new Error("登录票据创建失败");
       setTicket(r.ticket);
-      setQr(r.qrCodeBase64 ? (r.qrCodeBase64.startsWith("data:") ? r.qrCodeBase64 : "data:image/png;base64," + r.qrCodeBase64) : "");
+      setQr(
+        r.qrCodeBase64
+          ? r.qrCodeBase64.startsWith("data:")
+            ? r.qrCodeBase64
+            : "data:image/png;base64," + r.qrCodeBase64
+          : "",
+      );
       startPoll(r.ticket);
     } catch (e) {
       setQrErr(e instanceof Error ? e.message : "二维码生成失败，请重试");
+    } finally {
+      setQrLoading(false);
     }
-  };
+  }, []);
+
+  /* 进入微信页签时自动生成一次二维码（失败或过期后不死循环，由用户点刷新重试） */
+  useEffect(() => {
+    if (tab !== "wechat") {
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
+        setQrWaiting(false);
+      }
+      return;
+    }
+    if (!autoQrRef.current && !qr && !qrLoading && !qrErr) {
+      autoQrRef.current = true;
+      void createTicket();
+    }
+  }, [tab, qr, qrLoading, qrErr, createTicket]);
 
   const wechatOneClickLogin = async () => {
     setOauthErr("");
@@ -205,7 +232,7 @@ function LoginPage() {
         {[
           ["完整 10 个方案", "免登只有 3 个方向预览"],
           ["逐字解读与音律", "五行、五格、生肖契合"],
-          ["亲友投票与记录", "网页与小程序同账号"],
+          ["免填手机号 · 送 5 点", "微信扫码 3 秒登录，网页与小程序同账号"],
         ].map(([title, sub]) => (
           <li key={title} className="rounded-xl bg-white px-4 py-3">
             <p className="text-xs font-semibold text-ink">{title}</p>
@@ -215,11 +242,15 @@ function LoginPage() {
       </ul>
 
       <div role="group" aria-label="登录方式" className="ink-in d1 mt-7 flex rounded-xl bg-paper-2 p-1">
-        {(
-          [
-            ["phone", "手机验证码"],
-            ["wechat", "微信扫码"],
-          ] as [Tab, string][]
+        {(qrEnv === "desktop" || qrEnv === "wechat-h5"
+          ? ([
+              ["wechat", qrEnv === "wechat-h5" ? "微信一键登录" : "微信扫码"],
+              ["phone", "手机验证码"],
+            ] as [Tab, string][])
+          : ([
+              ["phone", "手机验证码"],
+              ["wechat", "微信扫码"],
+            ] as [Tab, string][])
         ).map(([k, label]) => (
           <button
             key={k}
@@ -318,16 +349,26 @@ function LoginPage() {
               <img src={qr} alt="微信登录二维码" className="w-48 rounded-xl" />
             ) : (
               <div className="grid size-48 place-items-center rounded-xl bg-paper-3 text-xs text-ink-faint">
-                {qrWaiting ? "生成中…" : "点击下方按钮生成二维码"}
+                {qrLoading || qrWaiting ? "二维码生成中…" : "点击下方按钮生成二维码"}
               </div>
             )}
-            {qrWaiting && qr ? <p className="text-xs text-ink-faint">等待扫码确认…</p> : null}
+            {qrWaiting && qr ? (
+              <p className="text-xs text-ink-faint">微信扫一扫 3 秒登录 · 无需填手机号</p>
+            ) : null}
             {qrErr ? <p role="alert" className="text-xs text-vermilion-deep">{qrErr}</p> : null}
             <button
-              onClick={createTicket}
-              className="rounded-xl bg-vermilion px-6 py-2.5 text-sm font-semibold text-paper"
+              disabled={qrLoading}
+              onClick={() => {
+                autoQrRef.current = true;
+                void createTicket();
+              }}
+              className={
+                qr
+                  ? "rounded-xl bg-paper-3 px-6 py-2 text-xs font-medium text-ink transition-colors hover:bg-vermilion-wash disabled:opacity-60"
+                  : "rounded-xl bg-vermilion px-6 py-2.5 text-sm font-semibold text-paper disabled:opacity-60"
+              }
             >
-              {qr ? "重新生成二维码" : "生成登录二维码"}
+              {qrLoading ? "生成中…" : qr ? "刷新二维码" : "生成登录二维码"}
             </button>
           </div>
         </section>

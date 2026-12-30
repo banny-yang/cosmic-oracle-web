@@ -3475,6 +3475,9 @@ function Naming() {
                   >
                     登录看完整方案
                   </button>
+                  <p className="text-xs text-ink-faint">
+                    微信扫一扫 3 秒登录（免填手机号）· 新用户送 5 点
+                  </p>
                 </section>
               ) : null}
 
@@ -3544,7 +3547,9 @@ function Naming() {
                   >
                     登录看完整方案
                   </button>
-                  <p className="text-xs text-ink-faint">手机号或微信登录 · 网页与小程序同账号互通</p>
+                  <p className="text-xs text-ink-faint">
+                    微信扫一扫 3 秒登录（免填手机号）· 新用户送 5 点
+                  </p>
                 </div>
               ) : !trial ? (
                 <div className="mt-6 flex flex-col items-center gap-2 rounded-2xl bg-white p-5 text-center transition-colors hover:bg-vermilion-wash">

@@ -657,6 +657,9 @@ function ResultBlocks({
           >
             登录看完整五维报告 · 免费
           </a>
+          <p className="mt-2 text-center text-xs text-ink-faint">
+            微信扫码 3 秒登录（免填手机号）· 新用户首次登录送 5 点
+          </p>
           <Link
             to="/naming"
             search={{
